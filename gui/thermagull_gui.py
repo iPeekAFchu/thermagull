@@ -153,9 +153,20 @@ STRINGS = {
     },
 }
 
-# Dark "harbor at night" colors
+# Dark "harbor at night" colors.
+# BG = night sky, PANEL = a lit cabin window, ACCENT = the lighthouse beam.
 BG, PANEL, FG, DIM, ACCENT, GOOD, BAD = (
-    "#14181f", "#1d2330", "#d8dee9", "#7b8496", "#e8a33d", "#8fd18f", "#e06c6c")
+    "#10151d", "#1b2230", "#e2e8f2", "#8792a6", "#f0a830", "#7fd49a", "#e8695f")
+# A few more shades used only for the paint job (header band, borders, hovers).
+HEADER_BG = "#0b0f16"       # a darker band for the top of the window
+BORDER = "#2b3444"          # thin edges around panels and fields
+HOVER = "#273041"           # button background on hover
+ACCENT_HI = "#ffc15a"       # brighter amber when a primary button is hovered
+ACCENT2 = "#5fb3c4"         # a cool teal second accent (the sea)
+FONT = ("DejaVu Sans Mono", 10)     # keeps the terminal look; Tk substitutes if missing
+FONT_SMALL = ("DejaVu Sans Mono", 9)
+FONT_TITLE = ("DejaVu Sans Mono", 16, "bold")
+FONT_TAG = ("DejaVu Sans Mono", 9)
 
 CONFIG_FILE = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "thermagull" / "gui.json"
 
@@ -234,28 +245,68 @@ class ThermagullApp:
         style = ttk.Style(self.root)
         style.theme_use("clam")                # the most color-friendly built-in theme
         style.configure(".", background=BG, foreground=FG, fieldbackground=PANEL,
-                        bordercolor=PANEL, font=("monospace", 10))
+                        bordercolor=BORDER, font=FONT)
+
+        # --- frames and the dark header band at the top
         style.configure("TFrame", background=BG)
-        style.configure("Panel.TLabelframe", background=BG, bordercolor=DIM)
-        style.configure("Panel.TLabelframe.Label", background=BG, foreground=ACCENT)
+        style.configure("Header.TFrame", background=HEADER_BG)
+        style.configure("Header.TLabel", background=HEADER_BG, foreground=FG)
+        style.configure("Title.TLabel", background=HEADER_BG, foreground=ACCENT, font=FONT_TITLE)
+        style.configure("Tag.TLabel", background=HEADER_BG, foreground=DIM, font=FONT_TAG)
+
+        # --- panels (the LabelFrame boxes): soft border, amber heading
+        style.configure("Panel.TLabelframe", background=BG, bordercolor=BORDER,
+                        relief="solid", borderwidth=1)
+        style.configure("Panel.TLabelframe.Label", background=BG, foreground=ACCENT,
+                        font=(FONT[0], 10, "bold"))
+
         style.configure("TLabel", background=BG, foreground=FG)
-        style.configure("Dim.TLabel", foreground=DIM)
-        style.configure("Title.TLabel", foreground=ACCENT, font=("monospace", 14, "bold"))
-        style.configure("TButton", background=PANEL, foreground=FG, padding=6)
-        style.map("TButton", background=[("active", "#2a3242"), ("disabled", BG)],
+        style.configure("Dim.TLabel", foreground=DIM, background=BG)
+
+        # --- buttons: a filled amber "primary", flat secondary with a hover tint
+        style.configure("TButton", background=PANEL, foreground=FG, padding=(10, 6),
+                        relief="flat", borderwidth=0)
+        style.map("TButton", background=[("active", HOVER), ("disabled", BG)],
                   foreground=[("disabled", DIM)])
-        style.configure("Accent.TButton", foreground=ACCENT)
-        style.configure("TEntry", foreground=FG, insertcolor=FG)
-        style.configure("TCombobox", foreground=FG, arrowcolor=FG)
+        style.configure("Accent.TButton", background=ACCENT, foreground=HEADER_BG,
+                        padding=(12, 6), relief="flat", borderwidth=0,
+                        font=(FONT[0], 10, "bold"))
+        style.map("Accent.TButton", background=[("active", ACCENT_HI), ("disabled", PANEL)],
+                  foreground=[("disabled", DIM)])
+
+        # --- entries and dropdowns: panel-coloured fields with a thin border
+        style.configure("TEntry", foreground=FG, insertcolor=ACCENT, fieldbackground=PANEL,
+                        bordercolor=BORDER, padding=4)
+        style.map("TEntry", bordercolor=[("focus", ACCENT)])
+        style.configure("TCombobox", foreground=FG, arrowcolor=ACCENT, padding=4)
         style.map("TCombobox", fieldbackground=[("readonly", PANEL)],
-                  foreground=[("readonly", FG)])
-        style.configure("TNotebook", background=BG, borderwidth=0)
-        style.configure("TNotebook.Tab", background=PANEL, foreground=DIM, padding=(14, 6))
-        style.map("TNotebook.Tab", background=[("selected", BG)],
-                  foreground=[("selected", ACCENT)])
+                  foreground=[("readonly", FG)], bordercolor=[("focus", ACCENT)])
+        style.configure("TCheckbutton", background=BG, foreground=FG)
+        style.map("TCheckbutton", background=[("active", BG)])
+
+        # --- tabs: the active one glows amber, the rest are dim
+        style.configure("TNotebook", background=BG, borderwidth=0, tabmargins=(2, 4, 2, 0))
+        style.configure("TNotebook.Tab", background=BG, foreground=DIM,
+                        padding=(16, 7), borderwidth=0)
+        style.map("TNotebook.Tab",
+                  background=[("selected", PANEL)],
+                  foreground=[("selected", ACCENT), ("active", FG)])
+
+        # --- the information table and scrollbars
+        style.configure("Treeview", background=PANEL, fieldbackground=PANEL, foreground=FG,
+                        borderwidth=0, rowheight=22)
+        style.configure("Treeview.Heading", background=HEADER_BG, foreground=ACCENT,
+                        relief="flat", font=(FONT[0], 9, "bold"))
+        style.map("Treeview.Heading", background=[("active", HOVER)])
+        style.map("Treeview", background=[("selected", HOVER)], foreground=[("selected", FG)])
+        style.configure("Vertical.TScrollbar", background=PANEL, troughcolor=BG,
+                        bordercolor=BG, arrowcolor=DIM)
+
         # Dropdown lists of comboboxes are plain Tk widgets, styled via the option db
         self.root.option_add("*TCombobox*Listbox.background", PANEL)
         self.root.option_add("*TCombobox*Listbox.foreground", FG)
+        self.root.option_add("*TCombobox*Listbox.selectBackground", ACCENT)
+        self.root.option_add("*TCombobox*Listbox.selectForeground", HEADER_BG)
 
     def _set_icon(self):
         try:
@@ -275,15 +326,33 @@ class ThermagullApp:
 
     # ---------------------------------------------------------------- layout
     def _build_top(self):
-        top = ttk.Frame(self.root, padding=(12, 10))
+        """A dark header band: seagull icon + name + tagline, queue box on the right."""
+        top = ttk.Frame(self.root, style="Header.TFrame", padding=(16, 12))
         top.pack(fill="x")
-        ttk.Label(top, text="~v~ Thermagull", style="Title.TLabel").pack(side="left")
+
+        # Left: the seagull icon (shrunk from the 256px app icon) next to the name
+        left = ttk.Frame(top, style="Header.TFrame")
+        left.pack(side="left")
+        try:
+            self.header_icon = tk.PhotoImage(file=str(core.ICON)).subsample(5, 5)
+            ttk.Label(left, image=self.header_icon, style="Header.TLabel").pack(side="left", padx=(0, 10))
+        except (tk.TclError, OSError):
+            ttk.Label(left, text="~v~", style="Title.TLabel").pack(side="left", padx=(0, 8))
+        names = ttk.Frame(left, style="Header.TFrame")
+        names.pack(side="left")
+        ttk.Label(names, text="Thermagull", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(names, text="receipt printer control", style="Tag.TLabel").pack(anchor="w")
+
+        # Right: language toggle and the queue name
         self.lang_button = ttk.Button(top, command=self.toggle_language, width=8)
         self.lang_button.pack(side="right")
         entry = ttk.Entry(top, textvariable=self.queue_var, width=14)
         entry.pack(side="right", padx=(4, 12))
         entry.bind("<Return>", lambda e: self.refresh())
-        self.tr(ttk.Label(top), "queue").pack(side="right")
+        self.tr(ttk.Label(top, style="Header.TLabel"), "queue").pack(side="right")
+
+        # A thin amber rule under the header, like a horizon line
+        tk.Frame(self.root, background=ACCENT, height=2).pack(fill="x")
 
     def _build_tabs(self):
         self.notebook = ttk.Notebook(self.root)
@@ -384,11 +453,13 @@ class ThermagullApp:
         self.canvas.bind("<Configure>", lambda e: self._center_receipt())
 
     def _build_log(self):
-        frame = ttk.Frame(self.root, padding=(12, 6, 12, 12))
+        frame = ttk.Frame(self.root, padding=(16, 4, 16, 14))
         frame.pack(fill="x")
-        self.tr(ttk.Label(frame, style="Dim.TLabel"), "log").pack(anchor="w")
-        self.log_box = tk.Text(frame, height=7, bg=PANEL, fg=FG, insertbackground=FG,
-                               relief="flat", font=("monospace", 9), wrap="word")
+        self.tr(ttk.Label(frame, style="Dim.TLabel"), "log").pack(anchor="w", pady=(0, 2))
+        self.log_box = tk.Text(frame, height=7, bg=PANEL, fg=FG, insertbackground=ACCENT,
+                               relief="flat", font=FONT_SMALL, wrap="word",
+                               highlightthickness=1, highlightbackground=BORDER,
+                               highlightcolor=BORDER, padx=8, pady=6)
         self.log_box.pack(fill="x")
         self.log_box.tag_configure("bad", foreground=BAD)
         self.log_box.tag_configure("good", foreground=GOOD)
