@@ -529,6 +529,31 @@ class ThermagullApp:
             widget = ttk.Entry(parent, textvariable=self.setting_vars[key], width=width)
         widget.grid(row=row, column=1, sticky="w", pady=1)
 
+    def _vscroll(self, parent):
+        """Put a vertically scrollable area in `parent` and return the inner frame.
+
+        The settings are taller than a short window, so this keeps every field
+        and Save button reachable with the scrollbar (and the mouse wheel).
+        """
+        canvas = tk.Canvas(parent, bg=BG, highlightthickness=0)
+        bar = ttk.Scrollbar(parent, orient="vertical", command=canvas.yview)
+        inner = ttk.Frame(canvas)
+        window = canvas.create_window((0, 0), window=inner, anchor="nw")
+        canvas.configure(yscrollcommand=bar.set)
+        canvas.pack(side="left", fill="both", expand=True)
+        bar.pack(side="right", fill="y")
+        # Grow the scroll region to the content, and keep the content as wide as the canvas
+        inner.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>", lambda e: canvas.itemconfigure(window, width=e.width))
+        # Mouse wheel scrolls while the pointer is over the area (X11 uses Button-4/5)
+        def wheel(step):
+            return lambda e: canvas.yview_scroll(step, "units")
+        for widget in (canvas, inner):
+            widget.bind("<Button-4>", wheel(-3))
+            widget.bind("<Button-5>", wheel(3))
+            widget.bind("<MouseWheel>", lambda e: canvas.yview_scroll(-1 if e.delta > 0 else 1, "units"))
+        return inner
+
     def _build_settings_page(self, page):
         top = ttk.Frame(page)
         top.pack(fill="x")
@@ -537,8 +562,8 @@ class ThermagullApp:
         self.action_buttons.append(button)
         self.tr(ttk.Label(top, style="Dim.TLabel"), "no_reboot").pack(side="left", padx=12)
 
-        # Two columns of setting groups
-        cols = ttk.Frame(page)
+        # Two columns of setting groups, inside a scrollable area
+        cols = ttk.Frame(self._vscroll(page))
         cols.pack(fill="both", expand=True, pady=(8, 0))
         left, right = ttk.Frame(cols), ttk.Frame(cols)
         left.pack(side="left", fill="y", anchor="n")
