@@ -76,6 +76,20 @@ Example: `lp -d Thermagull -o CutMode=Job -o DitherMode=Threshold receipt.txt`
 - **Preview**: pick a file and see exactly how the receipt will look, with red lines
   where it will be cut. It runs the real pipeline (`cupsfilter` -> `rastertothermagull`).
   Then press Print.
+- **Printer** (only for TM-i "intelligent" models such as the TM-T88V-i): live status
+  (paper almost empty, cover open, errors) from the printer's built-in ePOS-Print service,
+  and the information tables (firmware, serial number, MAC ...) from its WebConfig pages.
+  Log in once with the printer's WebConfig login (default `epson` / `epson`). The password
+  is only kept in memory while the app is open, never on disk. When logged in you can also
+  **change printer settings**: administrator name and location, the printer's clock (set to
+  your PC's time), the wired network settings (with a confirmation, and the print queue can
+  follow a new IP) and the WebConfig password. This uses Epson's WebConfig API
+  (`/webconfig/set_*.cgi`, or `/PrinterConfigurationPage/` on older firmware).
+  The API has no restart command, so restart the printer with its power switch.
+
+About the VGA port on the TM-T88V-i: Epson's technical reference for TM-i firmware 4.x lists
+the analog RGB (VGA) port as "currently not available". It was only used by Epson's own
+kitchen display products, so Thermagull does not use it.
 
 `deploy.sh appimage` copies the project to `~/thermagull` and builds there,
 because network shares often cannot run programs. If the project is already on

@@ -378,3 +378,367 @@ def make_preview(path, options):
         "length_mm": round(len(rows) / PRINTER_DPI * 25.4),
         "log": filter_log,
     }
+
+
+# ---------------------------------------------------------------------------
+# TM-i "intelligent" printers (like the TM-T88V-i) have a small built-in
+# computer with two web services we can talk to:
+#
+#   * ePOS-Print: http://<ip>/cgi-bin/epos/service.cgi
+#     Accepts print jobs as XML. An EMPTY job prints nothing, but the answer
+#     still contains the printer status (paper, cover, errors). No login.
+#
+#   * TMNet WebConfig: the printer's settings web pages (needs login, the
+#     default user and password are both "epson"). We read the information
+#     tables from it (firmware, serial number, MAC address ...).
+#
+# Plain printers without the "-i" have neither; these functions then just
+# report that the printer did not answer.
+# ---------------------------------------------------------------------------
+import html.parser
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+
+EPOS_NS = "http://www.epson-pos.com/schemas/2011/03/epos-print"
+
+# Status bits from Epson's ePOS-Print documentation: (bit, name, level).
+# level: "good" = fine, "info" = just so you know, "warn" = act soon, "bad" = problem
+STATUS_BITS = [
+    (0x00000001, "no_response", "bad"),        # printer part does not answer
+    (0x00000002, "print_success", "good"),     # last job printed / spooled
+    (0x00000004, "drawer_kick", "info"),       # cash drawer connector pin 3 is high
+    (0x00000008, "offline", "bad"),
+    (0x00000020, "cover_open", "bad"),
+    (0x00000040, "paper_feed", "info"),        # feed button is feeding paper
+    (0x00000200, "panel_switch", "info"),      # feed button is held down
+    (0x00000400, "mechanical_err", "bad"),
+    (0x00000800, "autocutter_err", "bad"),
+    (0x00002000, "unrecover_err", "bad"),
+    (0x00004000, "autorecover_err", "bad"),
+    (0x00020000, "receipt_near_end", "warn"),  # paper roll almost empty
+    (0x00080000, "receipt_end", "bad"),        # paper roll empty
+    (0x01000000, "buzzer", "info"),
+    (0x80000000, "spooler_stopped", "bad"),
+]
+
+
+def decode_status(status):
+    """Turn the status number into a list of (name, level) for the bits that are set."""
+    return [(name, level) for bit, name, level in STATUS_BITS if status & bit]
+
+
+def _lan_opener(*handlers):
+    """A urllib opener that ignores proxy settings (the printer is on the LAN)."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), *handlers)
+
+
+def epos_status(ip, timeout=5, device_id="local_printer"):
+    """Ask the printer for its status with an empty ePOS-Print job.
+
+    Returns a dict:
+      reachable  True if the printer answered at all
+      success    the printer's own "success" flag
+      code       error code text, e.g. "EPTR_COVER_OPEN" (empty when fine)
+      status     the raw status number
+      flags      decode_status(status)
+      error      text when something went wrong (reachable is then False)
+    """
+    # device_id is the name the printer is registered under in WebConfig
+    # (Configuration > Device Admin > Device Registration > Printer)
+    query = urllib.parse.urlencode({"devid": device_id, "timeout": int(timeout * 1000)})
+    url = f"http://{ip}/cgi-bin/epos/service.cgi?{query}"
+    soap = ('<?xml version="1.0" encoding="utf-8"?>'
+            '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">'
+            f'<s:Body><epos-print xmlns="{EPOS_NS}"></epos-print></s:Body>'
+            '</s:Envelope>').encode("utf-8")
+    request = urllib.request.Request(url, data=soap, method="POST", headers={
+        "Content-Type": "text/xml; charset=utf-8", "SOAPAction": '""'})
+    try:
+        with _lan_opener().open(request, timeout=timeout + 3) as reply:
+            body = reply.read()
+    except (urllib.error.URLError, OSError) as err:
+        return {"reachable": False, "error": str(err)}
+    try:
+        root = ET.fromstring(body)
+    except ET.ParseError as err:
+        return {"reachable": False, "error": f"unexpected answer: {err}"}
+    # The <response> element sits inside the SOAP body
+    response = next((el for el in root.iter() if el.tag.endswith("response")), None)
+    if response is None:
+        return {"reachable": False, "error": "no <response> in the answer"}
+    status = int(response.get("status", "0") or 0)
+    return {"reachable": True,
+            "success": response.get("success") == "true",
+            "code": response.get("code", ""),
+            "status": status,
+            "flags": decode_status(status)}
+
+
+class _InfoParser(html.parser.HTMLParser):
+    """Collect (section, label, value) rows from WebConfig's HTML tables.
+
+    WebConfig shows information as two-column tables: label | value.
+    A row with only one cell is a section heading ("Wired", "Wireless").
+    Frames and iframes are collected too, because the real content
+    usually lives in a frame.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.rows, self.frames = [], []
+        self.section = ""
+        self._cells = None          # cells of the current <tr>, or None
+        self._text = None           # text of the current cell, or None
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag in ("frame", "iframe") and attrs.get("src"):
+            self.frames.append(attrs["src"])
+        elif tag == "tr":
+            self._cells = []
+        elif tag in ("td", "th") and self._cells is not None:
+            self._text = []
+
+    def handle_data(self, data):
+        if self._text is not None:
+            self._text.append(data)
+
+    def handle_endtag(self, tag):
+        if tag in ("td", "th") and self._text is not None and self._cells is not None:
+            self._cells.append(" ".join("".join(self._text).split()))
+            self._text = None
+        elif tag == "tr" and self._cells is not None:
+            cells = [c for c in self._cells if c]
+            if len(cells) == 1:
+                self.section = cells[0]
+            elif len(cells) == 2:
+                self.rows.append((self.section, cells[0], cells[1]))
+            self._cells = None
+
+
+def webconfig_info(ip, user="epson", password="", max_pages=12):
+    """Read the information tables from the printer's WebConfig pages.
+
+    Starts at the two known WebConfig addresses and follows frames on the
+    same printer. Returns {"rows": [(section, label, value)], "pages": [...]}.
+    Raises RuntimeError with a readable message on failure.
+    """
+    base = f"http://{ip}"
+    passwords = urllib.request.HTTPPasswordMgrWithDefaultRealm()
+    passwords.add_password(None, base + "/", user, password)
+    opener = _lan_opener(urllib.request.HTTPDigestAuthHandler(passwords),
+                         urllib.request.HTTPBasicAuthHandler(passwords))
+
+    todo = [base + "/PrinterConfigurationPage/", base + "/webconfig/"]
+    seen, pages, rows, login_failed = set(), [], [], False
+    while todo and len(seen) < max_pages:
+        url = todo.pop(0)
+        if url in seen:
+            continue
+        seen.add(url)
+        try:
+            with opener.open(url, timeout=8) as reply:
+                text = reply.read().decode("utf-8", "replace")
+            pages.append((url, "ok"))
+        except urllib.error.HTTPError as err:
+            pages.append((url, f"HTTP {err.code}"))
+            login_failed |= err.code == 401
+            continue
+        except (urllib.error.URLError, OSError) as err:
+            pages.append((url, str(err)))
+            continue
+        parser = _InfoParser()
+        parser.feed(text)
+        rows += [r for r in parser.rows if r not in rows]
+        for src in parser.frames:
+            link = urllib.parse.urljoin(url, src)
+            if link.startswith(base):          # never leave the printer
+                todo.append(link)
+    if not rows:
+        if login_failed:
+            raise RuntimeError("WebConfig login failed (check user name and password)")
+        raise RuntimeError("no information found on: " +
+                           ", ".join(f"{u} ({s})" for u, s in pages))
+    return {"rows": rows, "pages": pages}
+
+
+# ---------------------------------------------------------------------------
+# WebConfig API: read and CHANGE the printer's own settings.
+#
+# From Epson's "TM-i WebConfig API User's Manual" (TM-i firmware 4.x):
+#   read:   GET  http://<ip>/webconfig/config_<thing>.cgi?format=ini
+#   change: POST http://<ip>/webconfig/set_<thing>.cgi?format=ini
+#   older firmware uses /PrinterConfigurationPage/ instead of /webconfig/.
+#   Login is HTTP digest auth, user name "epson".
+#   When changing, ALL parameters of that set_*.cgi must be sent, so we
+#   always read the current values first and only replace what changed.
+#
+# The ini answer looks like:
+#   [response]
+#   success="true"
+#   [WiredNetwork]
+#   IPAddress="192.168.1.106"
+# ---------------------------------------------------------------------------
+
+# The parameters each set_*.cgi expects (from the manual)
+SET_PARAMS = {
+    "set_administrator.cgi": ["Administrator", "Location"],
+    "set_time.cgi": ["Year", "Month", "Day", "Hour", "Minute", "UseTimeServer",
+                     "TimeServerSettingMethod", "TimeServer", "TimeZone"],
+    "set_tcpip_wired.cgi": ["IPAddressSettingMethod", "APIPA", "IPAddress", "SubnetMask",
+                            "Gateway", "DNSServerSettingMethod", "DNSServerIPAddress1",
+                            "DNSServerIPAddress2", "DNSServerIPAddress3"],
+    "set_password.cgi": ["NewPassword"],
+}
+# Which config_*.cgi holds the current values for each set_*.cgi
+CONFIG_FOR = {
+    "set_administrator.cgi": "config_administrator.cgi",
+    "set_time.cgi": "config_time.cgi",
+    "set_tcpip_wired.cgi": "config_tcpip_wired.cgi",
+}
+
+
+def parse_ini(text):
+    """Parse WebConfig's ini answer into {section: {key: value}}."""
+    current = "root"                 # lines before the first [section]
+    sections = {current: {}}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith("[") and line.endswith("]"):
+            current = line[1:-1]
+            sections.setdefault(current, {})
+        elif "=" in line:
+            key, value = line.split("=", 1)
+            sections[current][key.strip()] = value.strip().strip('"').strip("”“")
+    return sections
+
+
+class WebConfigError(RuntimeError):
+    pass
+
+
+class WebConfig:
+    """A logged-in connection to the printer's WebConfig API.
+
+    The password only lives in this object (in memory), never on disk.
+    """
+
+    def __init__(self, ip, user="epson", password=""):
+        self.ip = ip
+        self.base_url = f"http://{ip}"
+        passwords = urllib.request.HTTPPasswordMgrWithDefaultRealm()
+        passwords.add_password(None, self.base_url + "/", user, password)
+        self._passwords = passwords
+        self.user = user
+        self._password = password   # kept so Info and a new IP can reuse the login
+        self.opener = _lan_opener(urllib.request.HTTPDigestAuthHandler(passwords),
+                                  urllib.request.HTTPBasicAuthHandler(passwords))
+        self.prefix = None          # "/webconfig/" or "/PrinterConfigurationPage/", found by login()
+
+    def _request(self, path, data=None):
+        url = self.base_url + path
+        body = urllib.parse.urlencode(data).encode() if data is not None else None
+        request = urllib.request.Request(url, data=body, method="POST" if body is not None else "GET")
+        if body is not None:
+            request.add_header("Content-Type", "application/x-www-form-urlencoded")
+        try:
+            with self.opener.open(request, timeout=10) as reply:
+                return reply.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as err:
+            if err.code == 401:
+                raise WebConfigError("login failed (wrong user name or password)") from None
+            raise WebConfigError(f"HTTP {err.code} for {path}") from None
+        except (urllib.error.URLError, OSError) as err:
+            raise WebConfigError(f"cannot reach the printer: {err}") from None
+
+    def login(self):
+        """Check the login and find out which URL prefix this firmware uses."""
+        last_error = None
+        for prefix in ("/webconfig/", "/PrinterConfigurationPage/"):
+            try:
+                answer = parse_ini(self._request(prefix + "config_administrator.cgi?format=ini"))
+            except WebConfigError as err:
+                if "login failed" in str(err):
+                    raise
+                last_error = err
+                continue
+            if answer.get("response", {}).get("success", "true") == "true":
+                self.prefix = prefix
+                return True
+        raise WebConfigError(f"WebConfig API not found ({last_error})")
+
+    def read(self, cgi):
+        """Read config_*.cgi and return all keys in one flat dict."""
+        if self.prefix is None:
+            self.login()
+        answer = parse_ini(self._request(self.prefix + cgi + "?format=ini"))
+        result = answer.get("response", {})
+        if result.get("success", "true") != "true":
+            raise WebConfigError(f"{cgi}: {result.get('code', 'failed')}")
+        flat = {}
+        for section, values in answer.items():
+            if section not in ("response", "root"):
+                flat.update(values)
+        return flat
+
+    def change(self, set_cgi, changes):
+        """Change settings: read the current values, apply `changes`, send all.
+
+        Returns the dict that was sent (without passwords), so the GUI can log it.
+        """
+        params = SET_PARAMS[set_cgi]
+        current = {}
+        if set_cgi in CONFIG_FOR:
+            try:
+                current = self.read(CONFIG_FOR[set_cgi])
+            except WebConfigError:
+                current = {}          # time settings may not be readable on all firmware
+        values = {key: current.get(key, "") for key in params}
+        values.update({k: v for k, v in changes.items() if k in params})
+        if self.prefix is None:
+            self.login()
+        answer = parse_ini(self._request(self.prefix + set_cgi + "?format=ini", values))
+        result = answer.get("response", {})
+        if result.get("success") != "true":
+            raise WebConfigError(f"{set_cgi}: {result.get('code', 'the printer said no')}")
+        return {k: ("***" if "Password" in k else v) for k, v in values.items()}
+
+    def device_ids(self):
+        """The printers registered for ePOS on this TM-i: [(device_id, ip, model)].
+
+        Read from config_epos_print.cgi, where each printer is a section
+        called "Devices-<device id>". The printer inside the TM-i itself has
+        an empty IP address (on the TM-T88V-i its device ID is "local").
+        """
+        if self.prefix is None:
+            self.login()
+        answer = parse_ini(self._request(self.prefix + "config_epos_print.cgi?format=ini"))
+        devices = []
+        for section, values in answer.items():
+            if section.startswith("Devices-"):
+                devices.append((section[len("Devices-"):], values.get("IPAddress", ""),
+                                values.get("Model", "")))
+        return devices
+
+    def set_password(self, new_password):
+        """Change the WebConfig password (max 20 letters/digits) and keep using it."""
+        if not re.fullmatch(r"[A-Za-z0-9]{0,20}", new_password):
+            raise WebConfigError("password: only letters and digits, max 20")
+        self.change("set_password.cgi", {"NewPassword": new_password})
+        # From now on log in with the new password
+        self._passwords.add_password(None, self.base_url + "/", self.user, new_password)
+        self._password = new_password
+
+    def credentials(self):
+        """(user, password) of this login, e.g. to open a second connection."""
+        return self.user, self._password
+
+
+def time_now_params():
+    """The PC's current local time in the format set_time.cgi wants."""
+    import datetime
+    now = datetime.datetime.now()
+    return {"Year": str(now.year), "Month": str(now.month), "Day": str(now.day),
+            "Hour": str(now.hour), "Minute": str(now.minute)}

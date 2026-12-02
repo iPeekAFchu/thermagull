@@ -2,11 +2,14 @@
 """
 thermagull_gui.py - control panel and preview for the Thermagull receipt driver.
 
-Two tabs:
+Three tabs:
   * Control panel: status, install / remove / change IP / repair,
     test receipt and the default options of the queue.
   * Preview: pick a file, see exactly how the receipt will look
     (it runs the real CUPS + Thermagull pipeline), then print it.
+  * Printer: for TM-i "intelligent" printers (like the TM-T88V-i):
+    live status (paper, cover, errors) via ePOS-Print, and the
+    information tables from the printer's WebConfig pages.
 
 Only the Python standard library + Tkinter is used. All the real work is in
 thermagull_core.py; this file is just windows and buttons.
@@ -55,6 +58,40 @@ STRINGS = {
         "confirm_remove": "Remove the queue and the driver?",
         "CutMode": "Cut", "DitherMode": "Dithering", "TrimMode": "Trim blank paper",
         "PageSize": "Paper length",
+        "tab_printer": "Printer",
+        "live_status": "Live status (ePOS)", "check_now": "Check now",
+        "auto_refresh": "Check every 10 s", "raw": "raw status", "device_id": "Device ID:",
+        "err_DeviceNotFound": "Device ID not found: check Configuration > Device Admin > Device Registration > Printer in WebConfig",
+        "st_ok": "Everything OK", "not_tm_i": "No answer from ePOS (not a TM-i printer, or wrong IP)",
+        "info_title": "Printer information (WebConfig)", "wc_user": "User:", "wc_password": "Password:",
+        "load_info": "Load info", "info_hint": "Default login is epson / epson. The password is only kept while the app is open.",
+        "flag_no_response": "printer part not answering", "flag_print_success": "last job OK",
+        "flag_drawer_kick": "cash drawer signal", "flag_offline": "offline",
+        "flag_cover_open": "cover open", "flag_paper_feed": "feeding paper",
+        "flag_panel_switch": "feed button held", "flag_mechanical_err": "mechanical error",
+        "flag_autocutter_err": "cutter error", "flag_unrecover_err": "unrecoverable error",
+        "flag_autorecover_err": "auto-recover error", "flag_receipt_near_end": "paper almost empty",
+        "flag_receipt_end": "paper empty", "flag_buzzer": "buzzer", "flag_spooler_stopped": "spooler stopped",
+        "login": "Log in", "logout": "Log out", "logged_in": "Logged in as {user}",
+        "logged_out": "Not logged in", "need_login": "Log in to the printer first",
+        "sub_status": "Status", "sub_info": "Info", "sub_settings": "Settings",
+        "load_settings": "Load current settings", "save": "Save",
+        "grp_admin": "Name and location", "Administrator": "Administrator", "Location": "Location",
+        "grp_time": "Time and date", "TimeZone": "Time zone (hours from UTC)",
+        "UseTimeServer": "Use time server", "TimeServer": "Time server",
+        "sync_time": "Set to this PC's time and save",
+        "grp_net": "Network (wired)", "IPAddressSettingMethod": "IP address", "IPAddress": "IP address",
+        "SubnetMask": "Subnet mask", "Gateway": "Gateway", "APIPA": "APIPA",
+        "DNSServerSettingMethod": "DNS server", "DNSServerIPAddress1": "DNS 1",
+        "DNSServerIPAddress2": "DNS 2", "DNSServerIPAddress3": "DNS 3",
+        "net_warning": "Careful: wrong network settings can make the printer unreachable (then it must be reset with its button).",
+        "move_queue": "Also move the print queue to the new IP",
+        "confirm_net": "Change the printer's network settings?\n\n{changes}\n\nIf something is wrong, the printer may become unreachable.",
+        "no_changes": "Nothing changed",
+        "grp_password": "WebConfig password", "new_password": "New password", "repeat_password": "Repeat",
+        "pw_mismatch": "The two passwords are not the same", "change_password": "Change password",
+        "confirm_password": "Change the printer's WebConfig password?\nWrite it down, there is no way to see it again.",
+        "no_reboot": "Restart: the WebConfig API has no restart command. Turn the printer off and on.",
     },
     "da": {
         "title": "Thermagull - styring af bonprinter",
@@ -79,6 +116,40 @@ STRINGS = {
         "confirm_remove": "Fjern køen og driveren?",
         "CutMode": "Klip", "DitherMode": "Rastering", "TrimMode": "Fjern tomt papir",
         "PageSize": "Papirlængde",
+        "tab_printer": "Printer",
+        "live_status": "Live-status (ePOS)", "check_now": "Tjek nu",
+        "auto_refresh": "Tjek hver 10. sek.", "raw": "rå status", "device_id": "Enheds-ID:",
+        "err_DeviceNotFound": "Enheds-ID findes ikke: se Configuration > Device Admin > Device Registration > Printer i WebConfig",
+        "st_ok": "Alt OK", "not_tm_i": "Intet svar fra ePOS (ikke en TM-i-printer, eller forkert IP)",
+        "info_title": "Printerinfo (WebConfig)", "wc_user": "Bruger:", "wc_password": "Adgangskode:",
+        "load_info": "Hent info", "info_hint": "Standard-login er epson / epson. Adgangskoden huskes kun, mens appen er åben.",
+        "flag_no_response": "printerdelen svarer ikke", "flag_print_success": "sidste job OK",
+        "flag_drawer_kick": "pengeskuffe-signal", "flag_offline": "offline",
+        "flag_cover_open": "låget er åbent", "flag_paper_feed": "fremfører papir",
+        "flag_panel_switch": "fremføringsknap holdes nede", "flag_mechanical_err": "mekanisk fejl",
+        "flag_autocutter_err": "fejl i kniven", "flag_unrecover_err": "alvorlig fejl",
+        "flag_autorecover_err": "fejl (retter sig selv)", "flag_receipt_near_end": "papir næsten tomt",
+        "flag_receipt_end": "papir tomt", "flag_buzzer": "buzzer", "flag_spooler_stopped": "køen er stoppet",
+        "login": "Log ind", "logout": "Log ud", "logged_in": "Logget ind som {user}",
+        "logged_out": "Ikke logget ind", "need_login": "Log ind på printeren først",
+        "sub_status": "Status", "sub_info": "Info", "sub_settings": "Indstillinger",
+        "load_settings": "Hent nuværende indstillinger", "save": "Gem",
+        "grp_admin": "Navn og placering", "Administrator": "Administrator", "Location": "Placering",
+        "grp_time": "Tid og dato", "TimeZone": "Tidszone (timer fra UTC)",
+        "UseTimeServer": "Brug tidsserver", "TimeServer": "Tidsserver",
+        "sync_time": "Sæt til denne PC's tid og gem",
+        "grp_net": "Netværk (kabel)", "IPAddressSettingMethod": "IP-adresse", "IPAddress": "IP-adresse",
+        "SubnetMask": "Subnetmaske", "Gateway": "Gateway", "APIPA": "APIPA",
+        "DNSServerSettingMethod": "DNS-server", "DNSServerIPAddress1": "DNS 1",
+        "DNSServerIPAddress2": "DNS 2", "DNSServerIPAddress3": "DNS 3",
+        "net_warning": "Pas på: forkerte netværksindstillinger kan gøre printeren uopnåelig (så skal den nulstilles med knappen).",
+        "move_queue": "Flyt også printkøen til den nye IP",
+        "confirm_net": "Ændre printerens netværksindstillinger?\n\n{changes}\n\nEr noget forkert, kan printeren blive uopnåelig.",
+        "no_changes": "Intet ændret",
+        "grp_password": "WebConfig-adgangskode", "new_password": "Ny adgangskode", "repeat_password": "Gentag",
+        "pw_mismatch": "De to adgangskoder er ikke ens", "change_password": "Skift adgangskode",
+        "confirm_password": "Skift printerens WebConfig-adgangskode?\nSkriv den ned, den kan ikke ses igen.",
+        "no_reboot": "Genstart: WebConfig API'et har ingen genstart-kommando. Sluk og tænd printeren.",
     },
 }
 
@@ -131,6 +202,22 @@ class ThermagullApp:
         self.job_vars = {k: tk.StringVar(value=core.OPTION_DEFAULTS[k])
                          for k in core.OPTION_CHOICES}
         self.file_var = tk.StringVar()
+        self.wc_user_var = tk.StringVar(value=self.config.get("wc_user", "epson"))
+        self.wc_pass_var = tk.StringVar()          # never saved to disk
+        self.auto_var = tk.BooleanVar(value=False)
+        self.raw_var = tk.StringVar()
+        self.devid_var = tk.StringVar(value=self.config.get("device_id", "local_printer"))
+        self.status_busy = False                    # a status check is running
+        self.webconfig = None                       # core.WebConfig while logged in (password in memory only)
+        self.login_var = tk.StringVar()
+        self.move_queue_var = tk.BooleanVar(value=True)
+        # One StringVar per printer setting, named like the WebConfig keys
+        self.setting_vars = {key: tk.StringVar() for key in (
+            "Administrator", "Location", "TimeZone", "UseTimeServer", "TimeServer",
+            "IPAddressSettingMethod", "IPAddress", "SubnetMask", "Gateway", "APIPA",
+            "DNSServerSettingMethod", "DNSServerIPAddress1", "DNSServerIPAddress2", "DNSServerIPAddress3")}
+        self.loaded_net = {}                         # network values as last read, to show what changes
+        self.pw1_var, self.pw2_var = tk.StringVar(), tk.StringVar()
         self.info_var = tk.StringVar()
 
         self._build_top()
@@ -203,10 +290,13 @@ class ThermagullApp:
         self.notebook.pack(fill="both", expand=True, padx=12)
         self.control_tab = ttk.Frame(self.notebook, padding=10)
         self.preview_tab = ttk.Frame(self.notebook, padding=10)
+        self.printer_tab = ttk.Frame(self.notebook, padding=10)
         self.notebook.add(self.control_tab)
         self.notebook.add(self.preview_tab)
+        self.notebook.add(self.printer_tab)
         self._build_control_tab(self.control_tab)
         self._build_preview_tab(self.preview_tab)
+        self._build_printer_tab(self.printer_tab)
 
     def _option_row(self, parent, variables, row):
         """A row of labelled dropdowns, one per Thermagull option."""
@@ -304,6 +394,345 @@ class ThermagullApp:
         self.log_box.tag_configure("good", foreground=GOOD)
         self.log_box.configure(state="disabled")
 
+
+    def _build_printer_tab(self, tab):
+        """TM-i printers: log in once, then Status / Info / Settings sub-tabs."""
+        # --- login row (shared by Info and Settings)
+        row = ttk.Frame(tab)
+        row.pack(fill="x")
+        self.tr(ttk.Label(row), "wc_user").pack(side="left")
+        ttk.Entry(row, textvariable=self.wc_user_var, width=10).pack(side="left", padx=(4, 12))
+        self.tr(ttk.Label(row), "wc_password").pack(side="left")
+        entry = ttk.Entry(row, textvariable=self.wc_pass_var, width=14, show="*")
+        entry.pack(side="left", padx=(4, 12))
+        entry.bind("<Return>", lambda e: self.do_login())
+        self.login_button = self.tr(ttk.Button(row, command=self.do_login, style="Accent.TButton"), "login")
+        self.login_button.pack(side="left")
+        self.action_buttons.append(self.login_button)
+        self.tr(ttk.Button(row, command=self.do_logout), "logout").pack(side="left", padx=6)
+        self.login_label = ttk.Label(row, textvariable=self.login_var, style="Dim.TLabel")
+        self.login_label.pack(side="left", padx=10)
+        self.tr(ttk.Label(tab, style="Dim.TLabel"), "info_hint").pack(anchor="w", pady=(4, 6))
+
+        self.printer_book = ttk.Notebook(tab)
+        self.printer_book.pack(fill="both", expand=True)
+        pages = [ttk.Frame(self.printer_book, padding=8) for _ in range(3)]
+        for page in pages:
+            self.printer_book.add(page)
+        self._build_status_page(pages[0])
+        self._build_info_page(pages[1])
+        self._build_settings_page(pages[2])
+
+    def _build_status_page(self, page):
+        row = ttk.Frame(page)
+        row.pack(fill="x")
+        self.tr(ttk.Button(row, command=self.check_status, style="Accent.TButton"), "check_now").pack(side="left")
+        self.tr(ttk.Checkbutton(row, variable=self.auto_var, command=self._auto_toggled), "auto_refresh").pack(
+            side="left", padx=12)
+        self.tr(ttk.Label(row), "device_id").pack(side="left")
+        ttk.Entry(row, textvariable=self.devid_var, width=16).pack(side="left", padx=4)
+        ttk.Label(page, textvariable=self.raw_var, style="Dim.TLabel").pack(anchor="w", pady=(6, 0))
+        # One coloured line per status flag goes into this frame
+        self.flags_frame = ttk.Frame(page)
+        self.flags_frame.pack(fill="x", pady=(8, 0))
+
+    def _build_info_page(self, page):
+        button = self.tr(ttk.Button(page, command=self.load_info, style="Accent.TButton"), "load_info")
+        button.pack(anchor="w")
+        self.action_buttons.append(button)
+        # A table: section | item | value
+        self.info_tree = ttk.Treeview(page, columns=("section", "label", "value"), show="headings", height=10)
+        for col, width in (("section", 110), ("label", 220), ("value", 300)):
+            self.info_tree.heading(col, text=col.capitalize())
+            self.info_tree.column(col, width=width, anchor="w")
+        self.info_tree.pack(fill="both", expand=True, pady=(6, 0))
+        ttk.Style(self.root).configure("Treeview", background=PANEL, fieldbackground=PANEL, foreground=FG)
+
+    def _setting_row(self, parent, row, key, choices=None, width=22):
+        """One 'label  [entry or dropdown]' row bound to self.setting_vars[key]."""
+        self.tr(ttk.Label(parent, width=24), key).grid(row=row, column=0, sticky="w", pady=1)
+        if choices:
+            widget = ttk.Combobox(parent, textvariable=self.setting_vars[key], values=choices,
+                                  state="readonly", width=width - 3)
+        else:
+            widget = ttk.Entry(parent, textvariable=self.setting_vars[key], width=width)
+        widget.grid(row=row, column=1, sticky="w", pady=1)
+
+    def _build_settings_page(self, page):
+        top = ttk.Frame(page)
+        top.pack(fill="x")
+        button = self.tr(ttk.Button(top, command=self.load_settings, style="Accent.TButton"), "load_settings")
+        button.pack(side="left")
+        self.action_buttons.append(button)
+        self.tr(ttk.Label(top, style="Dim.TLabel"), "no_reboot").pack(side="left", padx=12)
+
+        # Two columns of setting groups
+        cols = ttk.Frame(page)
+        cols.pack(fill="both", expand=True, pady=(8, 0))
+        left, right = ttk.Frame(cols), ttk.Frame(cols)
+        left.pack(side="left", fill="y", anchor="n")
+        right.pack(side="left", fill="y", anchor="n", padx=(16, 0))
+
+        # Name and location (harmless)
+        box = self.tr(ttk.LabelFrame(left, style="Panel.TLabelframe", padding=6), "grp_admin")
+        box.pack(fill="x")
+        self._setting_row(box, 0, "Administrator")
+        self._setting_row(box, 1, "Location")
+        b = self.tr(ttk.Button(box, command=self.save_admin), "save")
+        b.grid(row=2, column=1, sticky="w", pady=(4, 0))
+        self.action_buttons.append(b)
+
+        # Time
+        box = self.tr(ttk.LabelFrame(left, style="Panel.TLabelframe", padding=6), "grp_time")
+        box.pack(fill="x", pady=8)
+        self._setting_row(box, 0, "TimeZone", [str(h) for h in range(-12, 13)], width=8)
+        self._setting_row(box, 1, "UseTimeServer", ["Disable", "Enable"], width=12)
+        self._setting_row(box, 2, "TimeServer")
+        b = self.tr(ttk.Button(box, command=self.save_time), "sync_time")
+        b.grid(row=3, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        self.action_buttons.append(b)
+
+        # Password
+        box = self.tr(ttk.LabelFrame(left, style="Panel.TLabelframe", padding=6), "grp_password")
+        box.pack(fill="x")
+        self.tr(ttk.Label(box, width=24), "new_password").grid(row=0, column=0, sticky="w")
+        ttk.Entry(box, textvariable=self.pw1_var, show="*", width=22).grid(row=0, column=1, sticky="w")
+        self.tr(ttk.Label(box, width=24), "repeat_password").grid(row=1, column=0, sticky="w")
+        ttk.Entry(box, textvariable=self.pw2_var, show="*", width=22).grid(row=1, column=1, sticky="w")
+        b = self.tr(ttk.Button(box, command=self.save_password), "change_password")
+        b.grid(row=2, column=1, sticky="w", pady=(4, 0))
+        self.action_buttons.append(b)
+
+        # Network (risky, so it gets a warning and a confirmation)
+        box = self.tr(ttk.LabelFrame(right, style="Panel.TLabelframe", padding=6), "grp_net")
+        box.pack(fill="x")
+        rows = [("IPAddressSettingMethod", ["Manual", "Auto"]), ("IPAddress", None), ("SubnetMask", None),
+                ("Gateway", None), ("APIPA", ["Disable", "Enable"]),
+                ("DNSServerSettingMethod", ["Manual", "Auto"]), ("DNSServerIPAddress1", None),
+                ("DNSServerIPAddress2", None), ("DNSServerIPAddress3", None)]
+        for i, (key, choices) in enumerate(rows):
+            self._setting_row(box, i, key, choices, width=18)
+        self.tr(ttk.Checkbutton(box, variable=self.move_queue_var), "move_queue").grid(
+            row=len(rows), column=0, columnspan=2, sticky="w", pady=(4, 0))
+        warn = self.tr(ttk.Label(box, foreground=ACCENT, wraplength=330), "net_warning")
+        warn.grid(row=len(rows) + 1, column=0, columnspan=2, sticky="w", pady=4)
+        b = self.tr(ttk.Button(box, command=self.save_network), "save")
+        b.grid(row=len(rows) + 2, column=1, sticky="w")
+        self.action_buttons.append(b)
+
+    # ------------------------------------------------------ live status
+    def check_status(self):
+        """Ask the printer for its status in a background thread (quiet, no log spam)."""
+        ip = self.ip_var.get().strip()
+        device_id = self.devid_var.get().strip() or "local_printer"
+        if not core.valid_ip(ip) or self.status_busy:
+            return
+        self.status_busy = True
+
+        def worker():
+            result = core.epos_status(ip, device_id=device_id)
+            # Hand the result to the GUI thread; done-callback shows it
+            self.jobs.put(("status", result, None, self.show_status))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def show_status(self, result):
+        self.status_busy = False
+        for child in self.flags_frame.winfo_children():
+            child.destroy()
+        if not result["reachable"]:
+            self.raw_var.set("")
+            ttk.Label(self.flags_frame, text=self.t("not_tm_i"), foreground=BAD).pack(anchor="w")
+            return
+        self.raw_var.set(f"{self.t('raw')}: {result['status']} (0x{result['status']:08X})"
+                         + (f"  {result['code']}" if result["code"] else ""))
+        colors = {"good": GOOD, "info": FG, "warn": ACCENT, "bad": BAD}
+        # The printer answered but said no (e.g. DeviceNotFound): show that as an
+        # error. The status number is meaningless then, so stop here.
+        if not result["success"] and result["code"] and result["status"] == 0:
+            text = self.t("err_" + result["code"])
+            if text == "err_" + result["code"]:          # no translation for this code
+                text = result["code"]
+            ttk.Label(self.flags_frame, text=f"XX  {text}", foreground=BAD).pack(anchor="w")
+            return
+        problems = [f for f in result["flags"] if f[1] in ("warn", "bad")]
+        if not result["success"] and result["code"]:
+            # An error code with real status bits (e.g. EPTR_COVER_OPEN): show the code too
+            ttk.Label(self.flags_frame, text=f"XX  {result['code']}", foreground=BAD).pack(anchor="w")
+            problems.append(("code", "bad"))
+        if not problems:
+            ttk.Label(self.flags_frame, text="OK  " + self.t("st_ok"), foreground=GOOD).pack(anchor="w")
+        for name, level in result["flags"]:
+            mark = {"good": "OK", "info": "--", "warn": "!!", "bad": "XX"}[level]
+            ttk.Label(self.flags_frame, text=f"{mark}  {self.t('flag_' + name)}",
+                      foreground=colors[level]).pack(anchor="w")
+
+    def _auto_toggled(self):
+        if self.auto_var.get():
+            self._auto_tick()
+
+    def _auto_tick(self):
+        """Check now, then again in 10 seconds, for as long as the box is ticked."""
+        if self.auto_var.get():
+            self.check_status()
+            self.root.after(10000, self._auto_tick)
+
+    # ------------------------------------------------------ login
+    def do_login(self):
+        ip = self.ip_var.get().strip()
+        if not core.valid_ip(ip):
+            self.log(self.t("bad_ip"), "bad")
+            return
+        user, password = self.wc_user_var.get().strip(), self.wc_pass_var.get()
+        connection = core.WebConfig(ip, user, password)
+
+        def done(_):
+            self.webconfig = connection
+            self.wc_pass_var.set("")          # the password now lives only in `connection`
+            self.login_var.set(self.t("logged_in").format(user=user))
+            self.login_label.configure(foreground=GOOD)
+            self.log(self.t("logged_in").format(user=user), "good")
+            self.load_settings()
+        self.run_job(self.t("login"), connection.login, done)
+
+    def do_logout(self):
+        self.webconfig = None                 # drops the password from memory
+        self.login_var.set(self.t("logged_out"))
+        self.login_label.configure(foreground=DIM)
+
+    def need_login(self):
+        if self.webconfig is None:
+            self.log(self.t("need_login"), "bad")
+            return None
+        return self.webconfig
+
+    # ------------------------------------------------------ information
+    def load_info(self):
+        wc = self.need_login()
+        if wc:
+            user, password = wc.credentials()
+            self.run_job(self.t("load_info"), lambda: core.webconfig_info(wc.ip, user, password),
+                         self.show_info)
+
+    def show_info(self, result):
+        self.info_tree.delete(*self.info_tree.get_children())
+        for section, label, value in result["rows"]:
+            self.info_tree.insert("", "end", values=(section, label, value))
+        self.log(f"{self.t('load_info')}: {self.t('done')} ({len(result['rows'])})", "good")
+
+    # ------------------------------------------------------ settings
+    def load_settings(self):
+        """Read name, time and network settings into the form."""
+        wc = self.need_login()
+        if not wc:
+            return
+
+        def work():
+            values = {}
+            for cgi in ("config_administrator.cgi", "config_tcpip_wired.cgi", "config_time.cgi"):
+                try:
+                    values.update(wc.read(cgi))
+                except core.WebConfigError as err:
+                    values.setdefault("_errors", []).append(f"{cgi}: {err}")
+            try:
+                values["_devices"] = wc.device_ids()
+            except core.WebConfigError as err:
+                values.setdefault("_errors", []).append(f"config_epos_print.cgi: {err}")
+            return values
+
+        def done(values):
+            for key, var in self.setting_vars.items():
+                if key in values:
+                    var.set(values[key])
+            self.loaded_net = {k: values.get(k, "") for k in core.SET_PARAMS["set_tcpip_wired.cgi"]}
+            for error in values.get("_errors", []):
+                self.log(error, "bad")
+            # Use the printer's real ePOS device ID for the status check.
+            # The built-in printer is the one without an IP address.
+            devices = values.get("_devices") or []
+            local = [d for d in devices if not d[1]] or devices
+            if local:
+                self.devid_var.set(local[0][0])
+                self.log(f"{self.t('device_id')} {local[0][0]} ({local[0][2]})")
+            self.log(f"{self.t('load_settings')}: {self.t('done')}", "good")
+        self.run_job(self.t("load_settings"), work, done)
+
+    def _save(self, title, set_cgi, changes, after=None):
+        """Send one group of settings, log what was sent, then reload the form."""
+        wc = self.need_login()
+        if not wc:
+            return
+
+        def done(sent):
+            self.log(f"{title}: {self.t('done')}  {sent}", "good")
+            if after:
+                after()
+            else:
+                self.load_settings()
+        self.run_job(title, lambda: wc.change(set_cgi, changes), done)
+
+    def _values(self, keys):
+        return {k: self.setting_vars[k].get().strip() for k in keys}
+
+    def save_admin(self):
+        self._save(self.t("grp_admin"), "set_administrator.cgi", self._values(["Administrator", "Location"]))
+
+    def save_time(self):
+        changes = core.time_now_params()
+        changes.update(self._values(["TimeZone", "UseTimeServer", "TimeServer"]))
+        changes["TimeServerSettingMethod"] = "Manual"
+        self._save(self.t("grp_time"), "set_time.cgi", changes)
+
+    def save_network(self):
+        keys = core.SET_PARAMS["set_tcpip_wired.cgi"]
+        new = self._values(keys)
+        changed = {k: v for k, v in new.items() if v != self.loaded_net.get(k, "")}
+        if not changed:
+            self.log(self.t("no_changes"))
+            return
+        # Check the addresses before anything is sent
+        manual = new["IPAddressSettingMethod"] == "Manual"
+        for key in ("IPAddress", "SubnetMask", "Gateway"):
+            if manual and not core.valid_ip(new[key]):
+                self.log(f"{self.t(key)}: {self.t('bad_ip')}", "bad")
+                return
+        lines = "\n".join(f"{self.t(k)}: {self.loaded_net.get(k, '') or '-'}  ->  {v or '-'}"
+                          for k, v in changed.items())
+        from tkinter import messagebox
+        if not messagebox.askyesno("Thermagull", self.t("confirm_net").format(changes=lines), icon="warning"):
+            return
+        # Only follow the printer when its own IP address really changes
+        old_ip, new_ip = self.loaded_net.get("IPAddress", ""), new["IPAddress"]
+        move = manual and self.move_queue_var.get() and new_ip != old_ip
+
+        def after():
+            if move:
+                # The printer now lives at the new address: follow it
+                self.ip_var.set(new_ip)
+                self.webconfig = core.WebConfig(new_ip, *self.webconfig.credentials())
+                name = self.get_queue()
+                if name:
+                    self.run_job(self.t("change_ip"), lambda: core.set_ip(name, new_ip),
+                                 lambda r: self.report(self.t("change_ip"), r))
+        self._save(self.t("grp_net"), "set_tcpip_wired.cgi", new, after)
+
+    def save_password(self):
+        new, again = self.pw1_var.get(), self.pw2_var.get()
+        if new != again:
+            self.log(self.t("pw_mismatch"), "bad")
+            return
+        wc = self.need_login()
+        if not wc:
+            return
+        from tkinter import messagebox
+        if not messagebox.askyesno("Thermagull", self.t("confirm_password"), icon="warning"):
+            return
+
+        def done(_):
+            self.pw1_var.set("")
+            self.pw2_var.set("")
+            self.log(f"{self.t('change_password')}: {self.t('done')}", "good")
+        self.run_job(self.t("change_password"), lambda: wc.set_password(new), done)
+
     # -------------------------------------------------------------- language
     def apply_language(self):
         self.root.title(self.t("title"))
@@ -311,6 +740,13 @@ class ThermagullApp:
             widget.configure(text=self.t(key))
         self.notebook.tab(0, text=self.t("tab_control"))
         self.notebook.tab(1, text=self.t("tab_preview"))
+        self.notebook.tab(2, text=self.t("tab_printer"))
+        for i, key in enumerate(("sub_status", "sub_info", "sub_settings")):
+            self.printer_book.tab(i, text=self.t(key))
+        if self.webconfig is None:
+            self.login_var.set(self.t("logged_out"))
+        else:
+            self.login_var.set(self.t("logged_in").format(user=self.webconfig.user))
         self.lang_button.configure(text=self.t("lang"))
         if not self.file_path:
             self.file_var.set(self.t("no_file"))
@@ -353,7 +789,10 @@ class ThermagullApp:
         try:
             while True:
                 title, result, error, done = self.jobs.get_nowait()
-                self.set_busy(False)
+                # Status checks run quietly beside other jobs, so they must
+                # not unlock the buttons while e.g. an install is running.
+                if title != "status":
+                    self.set_busy(False)
                 if error is not None:
                     self.log(f"{title}: {self.t('failed')}: {error}", "bad")
                 elif done:
@@ -544,7 +983,9 @@ class ThermagullApp:
     # -------------------------------------------------------------- close
     def on_close(self):
         save_config({"lang": self.lang, "queue": self.queue_var.get().strip(),
-                     "ip": self.ip_var.get().strip()})
+                     "ip": self.ip_var.get().strip(),
+                     "wc_user": self.wc_user_var.get().strip(),      # password is never saved
+                     "device_id": self.devid_var.get().strip()})
         self.root.destroy()
 
 
