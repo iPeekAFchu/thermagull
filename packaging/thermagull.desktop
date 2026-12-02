@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Thermagull
+GenericName=Receipt printer control
+GenericName[da]=Styring af bonprinter
+Comment=Install, configure and preview the Thermagull Epson TM-T88V driver
+Comment[da]=Installér, indstil og se preview for Thermagull Epson TM-T88V-driveren
+Exec=thermagull
+Icon=thermagull
+Terminal=false
+Categories=Settings;HardwareSettings;Printing;
+StartupWMClass=Thermagull

@@ -1,0 +1,141 @@
+# Thermagull
+
+*Thermal printer + seagull: gulls ride thermals, this one rides thermal paper.*
+
+A small CUPS driver that makes an
+**Epson TM-T88V / TM-T88V-i** receipt printer show up as a normal system
+printer on Linux. You can print text, images and PDFs from any app, or with `lp`.
+
+This is its own driver. It is **not** Epson's `tmx-cups`. The filter is one
+Python 3 file that only uses the standard library.
+
+```
+file -> CUPS -> CUPS raster (8-bit gray, 180 dpi) -> rastertothermagull -> ESC/POS -> socket://IP:9100
+```
+
+## Requirements
+- Linux with CUPS 2.x (tested target: Fedora, CUPS 2.4)
+- Python 3.6 or newer
+- The printer on the network (raw port 9100), with 80 mm paper
+
+## Install
+The easy way is `deploy.sh`. Run it without arguments to get a menu:
+```bash
+./deploy.sh                    # menu
+./deploy.sh install <ip>       # install + create the queue
+./deploy.sh ip <new-ip>        # printer got a new IP
+./deploy.sh options            # change default cut/dither/trim/paper
+./deploy.sh repair             # reinstall driver files, keep the queue
+./deploy.sh status             # queue, IP, port 9100 check, settings
+./deploy.sh print              # test receipt
+./deploy.sh remove             # uninstall everything
+./deploy.sh selftest           # run the tests
+./deploy.sh appimage           # build the GUI AppImage in ~/thermagull
+```
+It asks for sudo by itself when needed. You can also use the scripts directly:
+```bash
+sudo ./install.sh <printer-ip> [queue-name]
+# example
+sudo ./install.sh 192.168.1.50 Thermagull
+lp -d Thermagull /etc/hostname
+```
+The script installs the filter and the PPD, fixes the SELinux labels, restarts
+CUPS, checks port 9100 and creates the queue. It prints its messages in Danish
+when `LANG` starts with `da`.
+
+To uninstall:
+```bash
+sudo ./uninstall.sh [queue-name]
+```
+
+## Options
+You can pick these in the print dialog, or use `lp -o`:
+
+| Option       | Values                                   | Default          |
+|--------------|------------------------------------------|------------------|
+| `CutMode`    | `Page`, `Job`, `None`                    | `Page`           |
+| `DitherMode` | `FloydSteinberg`, `Threshold`            | `FloydSteinberg` |
+| `TrimMode`   | `Both`, `Bottom`, `None`                 | `Both`           |
+| `PageSize`   | `80xAuto`, `80x100mm`, `80x200mm`, `80x297mm`, `80x1000mm` | `80x297mm` |
+
+- **CutMode**: cut after each page, once after the whole job, or never (just feed).
+- **DitherMode**: Floyd-Steinberg gives nice gray shades for photos. Threshold is
+  sharper and faster for plain text.
+- **TrimMode**: removes blank paper, so a short receipt does not waste 297 mm of paper.
+- **PageSize `80xAuto`**: the receipt is exactly as long as the content (up to 3 m),
+  and long documents are not split into several pieces. The filter always trims
+  this size, even when `TrimMode=None`.
+
+Example: `lp -d Thermagull -o CutMode=Job -o DitherMode=Threshold receipt.txt`
+
+## GUI (control panel + preview)
+`gui/thermagull_gui.py` is a small Tkinter app with two tabs:
+- **Control panel**: status (queue, IP, port 9100, driver files), install, change IP,
+  repair, remove, test receipt and the default options. Root actions use `pkexec`,
+  so you get a normal password box.
+- **Preview**: pick a file and see exactly how the receipt will look, with red lines
+  where it will be cut. It runs the real pipeline (`cupsfilter` -> `rastertothermagull`).
+  Then press Print.
+
+`deploy.sh appimage` copies the project to `~/thermagull` and builds there,
+because network shares often cannot run programs. If the project is already on
+a local disk, `./build-appimage.sh` works directly.
+
+The UI is in English or Danish (button in the top right corner).
+
+Run it directly (needs `sudo dnf install python3-tkinter`):
+```bash
+python3 gui/thermagull_gui.py
+```
+Or build an AppImage that brings its own Python and Tk:
+```bash
+bash deploy.sh appimage      # needs internet the first time, do NOT use sudo
+~/thermagull/Thermagull-x86_64.AppImage
+```
+
+## How it works
+1. CUPS turns the document into an 8-bit grayscale raster at 180 dpi. The page
+   is 80 mm wide, which is 567 pixels.
+2. `rastertothermagull` reads the raster. It supports versions 1, 2 (compressed)
+   and 3, both byte orders, W/K/sGray color spaces and 1 or 8 bits per pixel.
+3. Every row is centered on the 512-dot print head (72 mm). Blank paper is
+   trimmed, and the picture is dithered to black and white.
+4. The rows are sent as `GS v 0` image bands of 128 rows each, and then cut
+   with `GS V 66 0`.
+
+## Tests
+You do not need a printer or CUPS to run the tests:
+```bash
+tests/run_tests.sh
+```
+The tests build synthetic raster files, run them through the filter and decode
+the ESC/POS output again. Pictures of the results go to `tests/out/*.pgm`.
+
+## Known limitations
+- PPD drivers are deprecated in CUPS. They still work in CUPS 2.4, but CUPS 3
+  will need a Printer Application instead.
+- The page width is fixed at 80 mm. Narrower content is centered, and wider
+  content is cropped.
+- The filter does not rescale. Raster that is not 180 dpi prints at the wrong
+  size, and a warning is written to the CUPS log.
+- Floyd-Steinberg is done in pure Python. It takes about 1.3 s per meter of receipt.
+
+## Files
+```
+filter/rastertothermagull     CUPS filter (Python 3)
+ppd/thermagull-tm-t88v.ppd    PPD (UTF-8; install.sh converts it to ISO-8859-1)
+deploy.sh                   menu / commands for everything
+gui/                        Tkinter GUI (thermagull_gui.py) + its logic (thermagull_core.py)
+packaging/                  icon and .desktop file for the AppImage
+build-appimage.sh           builds Thermagull-x86_64.AppImage
+install.sh / uninstall.sh   setup scripts (used by deploy.sh)
+tests/                      raster generator, ESC/POS decoder, test runner
+tests/samples/              long 80 mm test receipt PDF (+ the script that made it)
+LICENSE                     MIT license
+```
+
+## License
+MIT - see [LICENSE](LICENSE). Copyright (c) 2026 iPeekAFchu.
+
+This project is not affiliated with Seiko Epson Corporation. "Epson" and
+"TM-T88V" are only used to name the printer it works with.

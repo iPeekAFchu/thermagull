@@ -1,0 +1,10 @@
+# Test output (raster files, ESC/POS dumps, pictures, logs)
+tests/out/
+__pycache__/
+
+# AppImage build
+build/
+*.AppImage
+
+# Notes for Claude sessions, not part of the project
+HANDOFF.md

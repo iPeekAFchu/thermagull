@@ -1,0 +1,127 @@
+*PPD-Adobe: "4.3"
+*% Thermagull - CUPS driver for Epson TM-T88V / TM-T88V-i receipt printers
+*% Thermal printer + seagull. 80 mm paper, 180 dpi, ESC/POS.
+*% This file is written in UTF-8; install.sh converts it to ISO-8859-1.
+*FormatVersion: "4.3"
+*FileVersion: "1.0"
+*LanguageVersion: English
+*LanguageEncoding: ISOLatin1
+*PCFileName: "THERMGUL.PPD"
+*Manufacturer: "Epson"
+*Product: "(TM-T88V)"
+*ModelName: "Thermagull TM-T88V"
+*ShortNickName: "Thermagull TM-T88V"
+*NickName: "Thermagull Epson TM-T88V (80 mm)"
+*PSVersion: "(3010.000) 0"
+*LanguageLevel: "3"
+*ColorDevice: False
+*DefaultColorSpace: Gray
+*FileSystem: False
+*Throughput: "1"
+*LandscapeOrientation: Plus90
+*TTRasterizer: Type42
+*cupsVersion: 2.4
+*cupsModelNumber: 0
+*cupsManualCopies: True
+*cupsFilter: "application/vnd.cups-raster 0 rastertothermagull"
+*cupsLanguages: "da"
+
+*% ---- Paper: 80 mm wide roll, different lengths ----
+*% 80xAuto is a 3 m long page; the filter always trims it, so the receipt
+*% is exactly as long as the content.
+*OpenUI *PageSize/Paper Length: PickOne
+*OrderDependency: 10 AnySetup *PageSize
+*DefaultPageSize: 80x297mm
+*PageSize 80x100mm/80 x 100 mm: "<</PageSize[226.77 283.46]/ImagingBBox null>>setpagedevice"
+*PageSize 80x200mm/80 x 200 mm: "<</PageSize[226.77 566.93]/ImagingBBox null>>setpagedevice"
+*PageSize 80x297mm/80 x 297 mm: "<</PageSize[226.77 841.89]/ImagingBBox null>>setpagedevice"
+*PageSize 80x1000mm/80 x 1000 mm: "<</PageSize[226.77 2834.65]/ImagingBBox null>>setpagedevice"
+*PageSize 80xAuto/80 x Auto (fits the content): "<</PageSize[226.77 8503.94]/ImagingBBox null>>setpagedevice"
+*CloseUI: *PageSize
+
+*OpenUI *PageRegion: PickOne
+*OrderDependency: 10 AnySetup *PageRegion
+*DefaultPageRegion: 80x297mm
+*PageRegion 80x100mm/80 x 100 mm: "<</PageSize[226.77 283.46]/ImagingBBox null>>setpagedevice"
+*PageRegion 80x200mm/80 x 200 mm: "<</PageSize[226.77 566.93]/ImagingBBox null>>setpagedevice"
+*PageRegion 80x297mm/80 x 297 mm: "<</PageSize[226.77 841.89]/ImagingBBox null>>setpagedevice"
+*PageRegion 80x1000mm/80 x 1000 mm: "<</PageSize[226.77 2834.65]/ImagingBBox null>>setpagedevice"
+*PageRegion 80xAuto/80 x Auto (fits the content): "<</PageSize[226.77 8503.94]/ImagingBBox null>>setpagedevice"
+*CloseUI: *PageRegion
+
+*% Printable area: 72 mm in the middle, no top/bottom margin
+*DefaultImageableArea: 80x297mm
+*ImageableArea 80x100mm/80 x 100 mm: "11.34 0 215.43 283.46"
+*ImageableArea 80x200mm/80 x 200 mm: "11.34 0 215.43 566.93"
+*ImageableArea 80x297mm/80 x 297 mm: "11.34 0 215.43 841.89"
+*ImageableArea 80x1000mm/80 x 1000 mm: "11.34 0 215.43 2834.65"
+*ImageableArea 80xAuto/80 x Auto (fits the content): "11.34 0 215.43 8503.94"
+*DefaultPaperDimension: 80x297mm
+*PaperDimension 80x100mm/80 x 100 mm: "226.77 283.46"
+*PaperDimension 80x200mm/80 x 200 mm: "226.77 566.93"
+*PaperDimension 80x297mm/80 x 297 mm: "226.77 841.89"
+*PaperDimension 80x1000mm/80 x 1000 mm: "226.77 2834.65"
+*PaperDimension 80xAuto/80 x Auto (fits the content): "226.77 8503.94"
+
+*% ---- Fixed raster format: 180 dpi, 8-bit gray ----
+*OpenUI *Resolution/Resolution: PickOne
+*OrderDependency: 20 AnySetup *Resolution
+*DefaultResolution: 180dpi
+*Resolution 180dpi/180 DPI: "<</HWResolution[180 180]>>setpagedevice"
+*CloseUI: *Resolution
+
+*OpenUI *ColorModel/Color Mode: PickOne
+*OrderDependency: 20 AnySetup *ColorModel
+*DefaultColorModel: Gray
+*ColorModel Gray/Grayscale: "<</cupsColorOrder 0/cupsColorSpace 0/cupsBitsPerColor 8/cupsCompression 0>>setpagedevice"
+*CloseUI: *ColorModel
+
+*% ---- Thermagull options (read by the filter, so no PostScript code) ----
+*OpenUI *CutMode/Cut: PickOne
+*OrderDependency: 30 AnySetup *CutMode
+*DefaultCutMode: Page
+*CutMode Page/After each page: ""
+*CutMode Job/After the whole job: ""
+*CutMode None/Never: ""
+*CloseUI: *CutMode
+
+*OpenUI *DitherMode/Dithering: PickOne
+*OrderDependency: 30 AnySetup *DitherMode
+*DefaultDitherMode: FloydSteinberg
+*DitherMode FloydSteinberg/Floyd-Steinberg (photos): ""
+*DitherMode Threshold/Threshold (text, fast): ""
+*CloseUI: *DitherMode
+
+*OpenUI *TrimMode/Trim blank paper: PickOne
+*OrderDependency: 30 AnySetup *TrimMode
+*DefaultTrimMode: Both
+*TrimMode Bottom/At the bottom: ""
+*TrimMode Both/Top and bottom: ""
+*TrimMode None/Off: ""
+*CloseUI: *TrimMode
+
+*% ---- Danish translations ----
+*da.Translation PageSize/Papirlængde: ""
+*da.Translation PageRegion/Papirlængde: ""
+*da.PageSize 80x100mm/80 x 100 mm: ""
+*da.PageSize 80x200mm/80 x 200 mm: ""
+*da.PageSize 80x297mm/80 x 297 mm: ""
+*da.PageSize 80x1000mm/80 x 1000 mm: ""
+*da.PageSize 80xAuto/80 x Auto (efter indholdet): ""
+*da.Translation Resolution/Opløsning: ""
+*da.Resolution 180dpi/180 DPI: ""
+*da.Translation ColorModel/Farvetilstand: ""
+*da.ColorModel Gray/Gråtoner: ""
+*da.Translation CutMode/Klip: ""
+*da.CutMode Page/Efter hver side: ""
+*da.CutMode Job/Efter hele jobbet: ""
+*da.CutMode None/Aldrig: ""
+*da.Translation DitherMode/Rastering: ""
+*da.DitherMode FloydSteinberg/Floyd-Steinberg (fotos): ""
+*da.DitherMode Threshold/Tærskel (tekst, hurtig): ""
+*da.Translation TrimMode/Fjern tomt papir: ""
+*da.TrimMode Bottom/I bunden: ""
+*da.TrimMode Both/I toppen og bunden: ""
+*da.TrimMode None/Fra: ""
+
+*% End of thermagull-tm-t88v.ppd

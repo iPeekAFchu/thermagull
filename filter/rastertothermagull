@@ -1,0 +1,418 @@
+#!/usr/bin/python3
+# -*- coding: utf-8 -*-
+"""
+rastertothermagull - CUPS filter for Epson TM-T88V / TM-T88V-i receipt printers.
+
+How it fits into CUPS
+---------------------
+CUPS converts whatever you print (text, PDF, PNG, JPG ...) into "CUPS raster"
+(one big grayscale bitmap per page). That raster is piped into THIS filter.
+We turn the bitmap into ESC/POS commands (the language Epson TM printers
+speak) and write them to stdout. CUPS then sends our output to the printer
+using the normal "socket://IP:9100" backend.
+
+    your file -> CUPS -> raster -> rastertothermagull -> ESC/POS -> printer
+
+CUPS calls filters like this:
+    rastertothermagull job-id user title copies options [file]
+
+Only the Python standard library is used, so nothing extra must be installed.
+"""
+
+import os
+import shlex
+import struct
+import sys
+
+# ---------------------------------------------------------------------------
+# Printer constants (TM-T88V with 80 mm paper)
+# ---------------------------------------------------------------------------
+PRINTER_DPI = 180                   # TM-T88V resolution in both directions
+PRINTER_DOTS = 512                  # printable width: 72 mm at 180 dpi = 512 dots
+BYTES_PER_ROW = PRINTER_DOTS // 8   # 8 dots per byte -> 64 bytes per row
+BAND_ROWS = 128                     # how many rows we send per image command
+WHITE_LIMIT = 250                   # gray >= this counts as "white" when trimming
+
+# ESC/POS command bytes
+ESC = b"\x1b"
+GS = b"\x1d"
+CMD_INIT = ESC + b"@"                       # reset printer to defaults
+CMD_FEED_AND_CUT = GS + b"V" + bytes([66, 0])  # feed to cutter, partial cut
+CMD_FEED_4_LINES = ESC + b"d" + bytes([4])     # feed 4 lines (when not cutting)
+
+# CUPS raster color spaces we understand (values from cups/raster.h)
+CSPACE_W = 0     # luminance: 0 = black, 255 = white
+CSPACE_K = 3     # black:     0 = white, 255 = black
+CSPACE_SW = 18   # sGray, same direction as W
+
+# Every raster page starts with a header of this many bytes
+HEADER_SIZE = 1796
+
+# The first 4 bytes of the stream tell us version and byte order
+SYNC_WORDS = {
+    b"RaSt": (">", 1), b"tSaR": ("<", 1),   # v1, uncompressed
+    b"RaS2": (">", 2), b"2SaR": ("<", 2),   # v2, compressed
+    b"RaS3": (">", 3), b"3SaR": ("<", 3),   # v3, uncompressed
+}
+
+# Lookup table that flips every byte value (255 - x), used for K -> gray
+INVERT_TABLE = bytes(255 - i for i in range(256))
+
+# Lookup table for fast threshold: gray -> ASCII '1' (black) or '0' (white)
+THRESHOLD_TABLE = bytes((ord("1") if i < 128 else ord("0")) for i in range(256))
+
+
+def log(level, message):
+    """Write a message to the CUPS error_log. Level: DEBUG, INFO, ERROR ..."""
+    sys.stderr.write(f"{level}: {message}\n")
+    sys.stderr.flush()
+
+
+# ---------------------------------------------------------------------------
+# Options: PPD defaults first, then whatever the user picked for this job
+# ---------------------------------------------------------------------------
+def read_ppd_defaults():
+    """Read '*DefaultXxx: value' lines from the printer's PPD file.
+
+    CUPS puts the path to the PPD in the PPD environment variable.
+    """
+    defaults = {}
+    path = os.environ.get("PPD")
+    if not path:
+        return defaults
+    try:
+        with open(path, "r", encoding="latin-1") as ppd:
+            for line in ppd:
+                if line.startswith("*Default"):
+                    key, _, value = line[len("*Default"):].partition(":")
+                    defaults[key.strip()] = value.strip()
+    except OSError as err:
+        log("DEBUG", f"Could not read PPD {path}: {err}")
+    return defaults
+
+
+def parse_job_options(text):
+    """Turn 'CutMode=Job DitherMode=Threshold' into a dict."""
+    options = {}
+    try:
+        items = shlex.split(text)
+    except ValueError:
+        items = text.split()
+    for item in items:
+        if "=" in item:
+            key, value = item.split("=", 1)
+            options[key] = value
+        else:
+            options[item] = "True"   # bare word means "turned on"
+    return options
+
+
+def get_settings(argv):
+    """Combine PPD defaults with job options and return our 3 settings."""
+    settings = read_ppd_defaults()
+    if len(argv) > 5:
+        settings.update(parse_job_options(argv[5]))
+    result = {
+        "cut": settings.get("CutMode", "Page"),             # Page / Job / None
+        "dither": settings.get("DitherMode", "FloydSteinberg"),  # or Threshold
+        "trim": settings.get("TrimMode", "Both"),           # Both / Bottom / None
+    }
+    # 80xAuto is a 3 m long page. It only makes sense when the blank paper is
+    # trimmed away, so never allow "no trim" there (that would waste 3 m).
+    if settings.get("PageSize") == "80xAuto" and result["trim"] == "None":
+        result["trim"] = "Both"
+    return result
+
+
+# ---------------------------------------------------------------------------
+# CUPS raster reader
+# ---------------------------------------------------------------------------
+class PageHeader:
+    """The few header fields we actually need."""
+
+    def __init__(self, raw, endian):
+        # All numeric fields from offset 256 to 420 are 32-bit unsigned ints.
+        values = struct.unpack_from(endian + "41I", raw, 256)
+
+        def field(offset):
+            return values[(offset - 256) // 4]
+
+        self.dpi_x = field(276)
+        self.dpi_y = field(280)
+        self.width = field(372)            # pixels per row
+        self.height = field(376)           # rows in this page
+        self.bits_per_color = field(384)
+        self.bits_per_pixel = field(388)
+        self.bytes_per_line = field(392)
+        self.color_space = field(400)
+
+    def white_byte(self):
+        """Which byte value means 'white' in the raw data."""
+        return 0x00 if self.color_space == CSPACE_K else 0xFF
+
+    def __str__(self):
+        return (f"{self.width}x{self.height} px, {self.dpi_x}x{self.dpi_y} dpi, "
+                f"{self.bits_per_pixel} bpp, colorspace {self.color_space}")
+
+
+class RasterReader:
+    """Reads pages from a CUPS raster stream (versions 1, 2 and 3)."""
+
+    def __init__(self, stream):
+        self.stream = stream
+        sync = self._read(4)
+        if sync not in SYNC_WORDS:
+            raise ValueError(f"Not a CUPS raster stream (sync word {sync!r})")
+        self.endian, self.version = SYNC_WORDS[sync]
+        log("DEBUG", f"Raster version {self.version}, byte order '{self.endian}'")
+
+    def _read(self, size):
+        """Read exactly `size` bytes (pipes may return less per call)."""
+        chunks = []
+        remaining = size
+        while remaining > 0:
+            chunk = self.stream.read(remaining)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        return b"".join(chunks)
+
+    def _read_strict(self, size):
+        data = self._read(size)
+        if len(data) != size:
+            raise ValueError("Raster data ended too early")
+        return data
+
+    def pages(self):
+        """Yield (header, list_of_rows) for every page."""
+        while True:
+            raw = self._read(HEADER_SIZE)
+            if not raw:
+                return                       # clean end of stream
+            if len(raw) < HEADER_SIZE:
+                raise ValueError("Truncated page header")
+            header = PageHeader(raw, self.endian)
+            if self.version == 2:
+                rows = list(self._compressed_rows(header))
+            else:
+                rows = [self._read_strict(header.bytes_per_line)
+                        for _ in range(header.height)]
+            yield header, rows
+
+    def _compressed_rows(self, header):
+        """Decode version 2 run-length compressed rows.
+
+        Each row starts with a repeat byte (row is used repeat+1 times).
+        Then control bytes follow:
+          0..127   -> next pixel repeated (n + 1) times
+          129..255 -> (257 - n) literal pixels follow
+          128      -> rest of the row is white
+        """
+        pixel_size = max(1, (header.bits_per_pixel + 7) // 8)
+        line_size = header.bytes_per_line
+        white = header.white_byte()
+        row_number = 0
+        while row_number < header.height:
+            repeat = self._read_strict(1)[0]
+            line = bytearray()
+            while len(line) < line_size:
+                control = self._read_strict(1)[0]
+                if control == 128:
+                    line.extend(bytes([white]) * (line_size - len(line)))
+                elif control & 0x80:
+                    line.extend(self._read_strict((257 - control) * pixel_size))
+                else:
+                    line.extend(self._read_strict(pixel_size) * (control + 1))
+            line = bytes(line[:line_size])
+            for _ in range(repeat + 1):
+                if row_number < header.height:
+                    yield line
+                    row_number += 1
+
+
+# ---------------------------------------------------------------------------
+# Image processing: raw rows -> 512 px gray rows -> 1-bit printer rows
+# ---------------------------------------------------------------------------
+def row_to_gray(line, header):
+    """Return one row as bytes where 0 = black and 255 = white."""
+    if header.bits_per_pixel == 8:
+        gray = line[:header.width]
+        if header.color_space == CSPACE_K:
+            gray = gray.translate(INVERT_TABLE)
+        return gray
+
+    if header.bits_per_pixel == 1:
+        # 1 bit per pixel: unpack bits. A set bit is black in K, white in W.
+        set_is_black = header.color_space == CSPACE_K
+        out = bytearray(header.width)
+        for x in range(header.width):
+            bit = (line[x >> 3] >> (7 - (x & 7))) & 1
+            out[x] = 0 if bit == set_is_black else 255
+        return bytes(out)
+
+    raise ValueError(f"Unsupported raster format: {header}")
+
+
+def fit_to_printer(gray):
+    """Center the row on the 512 dot print head (pad or crop)."""
+    width = len(gray)
+    if width < PRINTER_DOTS:
+        left = (PRINTER_DOTS - width) // 2
+        right = PRINTER_DOTS - width - left
+        return b"\xff" * left + gray + b"\xff" * right
+    if width > PRINTER_DOTS:
+        start = (width - PRINTER_DOTS) // 2
+        return gray[start:start + PRINTER_DOTS]
+    return gray
+
+
+def trim_rows(rows, mode):
+    """Cut away empty paper at the bottom (and top if mode is 'Both')."""
+    if mode == "None":
+        return rows
+
+    def is_blank(row):
+        return min(row) >= WHITE_LIMIT     # min() runs in C, so it is fast
+
+    end = len(rows)
+    while end > 0 and is_blank(rows[end - 1]):
+        end -= 1
+    start = 0
+    if mode == "Both":
+        while start < end and is_blank(rows[start]):
+            start += 1
+    return rows[start:end]
+
+
+def dither_threshold(rows):
+    """Plain black/white: every pixel darker than 50% becomes black.
+
+    Trick for speed: map pixels to ASCII '1'/'0', then let int() pack the bits.
+    """
+    for row in rows:
+        bits = row.translate(THRESHOLD_TABLE)
+        yield int(bits, 2).to_bytes(BYTES_PER_ROW, "big")
+
+
+def dither_floyd_steinberg(rows):
+    """Error diffusion: gives nice gray shades on photos.
+
+    The rounding error of each pixel is spread to its neighbours:
+            *   7/16
+      3/16 5/16 1/16
+    Errors are stored multiplied by 16 so we can stay with integers.
+    """
+    width = PRINTER_DOTS
+    err_this = [0] * (width + 2)   # +2 so x-1 and x+1 never go out of range
+    err_next = [0] * (width + 2)
+    for row in rows:
+        out = bytearray(BYTES_PER_ROW)
+        for x in range(width):
+            value = row[x] + (err_this[x + 1] >> 4)
+            if value < 128:
+                out[x >> 3] |= 0x80 >> (x & 7)   # black dot
+                error = value
+            else:
+                error = value - 255
+            err_this[x + 2] += error * 7
+            err_next[x] += error * 3
+            err_next[x + 1] += error * 5
+            err_next[x + 2] += error
+        yield bytes(out)
+        err_this, err_next = err_next, [0] * (width + 2)
+
+
+# ---------------------------------------------------------------------------
+# ESC/POS output
+# ---------------------------------------------------------------------------
+def image_band(bit_rows):
+    """Build 'GS v 0' (print raster bit image) for a band of rows."""
+    height = len(bit_rows)
+    return (GS + b"v0" + bytes([0,                     # mode: normal size
+                                BYTES_PER_ROW & 0xFF, BYTES_PER_ROW >> 8,
+                                height & 0xFF, height >> 8])
+            + b"".join(bit_rows))
+
+
+def print_page(out, rows, settings):
+    """Dither the rows and send them to the printer in bands."""
+    if settings["dither"] == "Threshold":
+        bit_rows = dither_threshold(rows)
+    else:
+        bit_rows = dither_floyd_steinberg(rows)
+
+    band = []
+    for bit_row in bit_rows:
+        band.append(bit_row)
+        if len(band) == BAND_ROWS:
+            out.write(image_band(band))
+            band = []
+    if band:
+        out.write(image_band(band))
+
+
+def main(argv):
+    if len(argv) < 6 or len(argv) > 7:
+        sys.stderr.write("Usage: rastertothermagull job user title copies options [file]\n")
+        return 1
+
+    settings = get_settings(argv)
+    log("DEBUG", f"Thermagull settings: {settings}")
+
+    # Input is the file in argv[6], or stdin when CUPS pipes it to us
+    try:
+        source = open(argv[6], "rb") if len(argv) == 7 else sys.stdin.buffer
+    except OSError as err:
+        log("ERROR", f"Thermagull: cannot open input file: {err}")
+        return 1
+    out = sys.stdout.buffer
+
+    try:
+        reader = RasterReader(source)
+        out.write(CMD_INIT)
+        page_count = 0
+        printed_anything = False
+
+        for header, raw_rows in reader.pages():
+            page_count += 1
+            log("DEBUG", f"Page {page_count}: {header}")
+            if (header.dpi_x, header.dpi_y) != (PRINTER_DPI, PRINTER_DPI):
+                # We do not rescale, so the print would come out too big/small
+                log("WARNING", f"Thermagull: raster is {header.dpi_x}x{header.dpi_y} dpi, "
+                               f"printer is {PRINTER_DPI} dpi - size will be wrong")
+            rows = [fit_to_printer(row_to_gray(r, header)) for r in raw_rows]
+            rows = trim_rows(rows, settings["trim"])
+
+            if not rows:
+                log("INFO", f"Page {page_count} is empty, skipping")
+                continue
+
+            print_page(out, rows, settings)
+            printed_anything = True
+            log("PAGE", f"{page_count} 1")     # page accounting for CUPS
+
+            if settings["cut"] == "Page":
+                out.write(CMD_FEED_AND_CUT)
+            out.flush()
+
+        # End of job
+        if printed_anything:
+            if settings["cut"] == "Job":
+                out.write(CMD_FEED_AND_CUT)
+            elif settings["cut"] == "None":
+                out.write(CMD_FEED_4_LINES)
+        out.flush()
+        log("INFO", f"Thermagull: done, {page_count} page(s)")
+        return 0
+
+    except (ValueError, struct.error) as err:
+        log("ERROR", f"Thermagull: {err}")
+        return 1
+    finally:
+        if source is not sys.stdin.buffer:
+            source.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
