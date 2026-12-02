@@ -199,8 +199,8 @@ class ThermagullApp:
         self.file_path = None
 
         root.configure(bg=BG)
-        root.geometry("900x720")
-        root.minsize(760, 560)
+        root.geometry("900x640")
+        root.minsize(760, 540)
         self._style()
         self._set_icon()
 
