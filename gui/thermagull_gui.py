@@ -1215,7 +1215,7 @@ class ThermagullApp:
             self.log(self.t("pick_image"), "bad")
             return
         path = self.selected_image
-        self.run_job(self.t("print"), lambda: core.print_file(name, path, {}),
+        self.run_job(self.t("print"), lambda: core.print_image(name, path),
                      lambda r: self.report(self.t("print"), r))
 
     def delete_image(self):

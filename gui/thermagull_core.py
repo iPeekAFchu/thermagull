@@ -844,3 +844,48 @@ def make_thumbnail(src, max_px=150):
         cmd = [path, str(src), "-thumbnail", f"{max_px}x{max_px}", str(cache)]
     code, _ = run(cmd, timeout=20)
     return cache if code == 0 and cache.exists() else None
+
+
+# Full printable width of the TM-T88V head in dots (72 mm at 180 dpi)
+PRINTER_WIDTH_DOTS = 512
+
+
+def print_image(queue, path):
+    """Print a picture at full 80 mm width, upright.
+
+    Two things go wrong if we just hand a photo to `lp`:
+      * it comes out small, because CUPS prints it at the photo's own size;
+      * it can come out rotated, usually from the phone's EXIF orientation flag.
+
+    So when a converter (ImageMagick / GraphicsMagick) is available we first
+    make a copy that is exactly the print-head width (512 px) and tagged as
+    180 dpi, with the EXIF rotation already applied. CUPS then prints that at
+    its natural size: full width, right way up, and - with the 80xAuto page
+    size - only as tall as the picture. We do NOT use 'fit-to-page', because
+    with 80xAuto the page is 3 m tall and the picture would be blown up huge.
+    """
+    source = Path(path)
+    tool = _converter()
+    to_print, temp = source, None
+    if tool:
+        exe, name = tool
+        temp = thumbs_dir().parent / f"print-{os.getpid()}-{source.stem}.png"
+        prefix = [exe, "convert"] if name == "gm" else [exe]
+        cmd = prefix + [str(source), "-auto-orient",
+                        "-resize", f"{PRINTER_WIDTH_DOTS}x",
+                        "-density", str(PRINTER_DPI), "-units", "PixelsPerInch",
+                        str(temp)]
+        code, _ = run(cmd, timeout=30)
+        if code == 0 and temp.exists():
+            to_print = temp
+        else:
+            temp = None
+    try:
+        # orientation-requested=3 (portrait) stops CUPS re-rotating the image
+        return run(["lp", "-d", queue, "-o", "orientation-requested=3", str(to_print)])
+    finally:
+        if temp and temp.exists():
+            try:
+                temp.unlink()
+            except OSError:
+                pass
