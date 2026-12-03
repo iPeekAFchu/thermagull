@@ -1666,10 +1666,10 @@ class ThermagullApp:
         palette.grid(row=4, column=1, sticky="we", pady=(4, 2))
         picker = ["{T}", "{Q}", "{W}", "{U}", "{B}", "{R}", "{G}", "{C}",
                   "{X}", "{0}", "{1}", "{2}", "{3}", "{4}", "{5}", "{6}"]
+        self.symbol_imgs = []                   # keep PhotoImage references alive
         for i, code in enumerate(picker):
-            RoundedButton(palette, text=code, style="Token.TButton",
-                          command=lambda c=code: self._mtg_insert_symbol(c)).grid(
-                row=i // 8, column=i % 8, padx=2, pady=2, sticky="we")
+            self._mtg_symbol_button(palette, code).grid(
+                row=i // 8, column=i % 8, padx=2, pady=2)
 
         # Picture (optional): browse for a file, or pick one from the Images library
         art = self.tr(ttk.LabelFrame(details, style="Panel.TLabelframe", padding=8), "mtg_art")
@@ -1915,6 +1915,23 @@ class ThermagullApp:
             return
         core.mtg_clear_default_art(key)
         self.log(self.t("mtg_default_cleared").format(name=key), "good")
+
+    def _mtg_symbol_button(self, parent, code):
+        """A little clickable chip showing the drawn symbol (code as a fallback)."""
+        png = core.mtg_symbol_png(code)
+        if png:
+            try:
+                image = tk.PhotoImage(file=str(png))
+                self.symbol_imgs.append(image)      # or Tk drops the picture
+                chip = tk.Label(parent, image=image, bg="#f4f4f4", cursor="hand2",
+                                bd=1, relief="solid", highlightbackground=BORDER)
+                chip.bind("<Button-1>", lambda e, c=code: self._mtg_insert_symbol(c))
+                return chip
+            except tk.TclError:
+                pass
+        # Fallback: a plain text button with the code
+        return RoundedButton(parent, text=code, style="Token.TButton",
+                             command=lambda c=code: self._mtg_insert_symbol(c))
 
     def _mtg_insert_symbol(self, code):
         """Drop a {symbol} into the rules text at the cursor, from the picker."""

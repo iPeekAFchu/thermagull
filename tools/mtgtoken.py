@@ -305,6 +305,18 @@ def draw_rich(draw, box, text, size):
         y += line_h
 
 
+def render_symbol(label, size=26, pad=3):
+    """Draw a single mana/action symbol on white (as it looks on a card).
+
+    `label` is the code without braces, e.g. "T", "W", "W/U". Returns a small
+    grayscale PIL image. Used by the GUI to show symbols on the picker buttons.
+    """
+    image = Image.new("L", (size + 2 * pad, size + 2 * pad), 255)
+    draw = ImageDraw.Draw(image)
+    draw_symbol(draw, pad, pad, size, label, font(SANS_BOLD, size))
+    return image
+
+
 # ---------------------------------------------------------------------------
 # Card art: either a picture file, or a generated monogram with sun-rays
 # ---------------------------------------------------------------------------

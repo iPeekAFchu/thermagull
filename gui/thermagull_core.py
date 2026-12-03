@@ -980,6 +980,23 @@ def mtg_symbols():
     return _mtg().SYMBOL_HELP
 
 
+def mtg_symbol_png(code, size=26):
+    """Render one symbol (e.g. "{T}" or "T") to a cached PNG; return its path or None.
+
+    Used by the GUI's symbol picker to show the drawn symbol instead of the code.
+    """
+    label = code.strip("{}")
+    safe = "".join(c if c.isalnum() else "_" for c in label) or "x"
+    cache = thumbs_dir() / f"sym-{safe}-{size}.png"
+    if cache.exists():
+        return cache
+    try:
+        _mtg().render_symbol(label, size=size).save(str(cache))
+        return cache
+    except Exception:
+        return None
+
+
 # --- Default picture for a ready-made token ---------------------------------
 # These reuse the generator's art folder (mtgtoken.ART_DIR). A picture saved
 # there as "<preset>.<ext>" is used automatically whenever that token is drawn,
