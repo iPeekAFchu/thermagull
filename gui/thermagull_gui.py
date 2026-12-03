@@ -1923,9 +1923,11 @@ class ThermagullApp:
             try:
                 image = tk.PhotoImage(file=str(png))
                 self.symbol_imgs.append(image)      # or Tk drops the picture
-                chip = tk.Label(parent, image=image, bg="#f4f4f4", cursor="hand2",
-                                bd=1, relief="solid", highlightbackground=BORDER)
+                # Transparent PNG on the dark panel: no white box around it.
+                chip = tk.Label(parent, image=image, bg=BG, cursor="hand2", bd=0)
                 chip.bind("<Button-1>", lambda e, c=code: self._mtg_insert_symbol(c))
+                chip.bind("<Enter>", lambda e, w=chip: w.configure(bg=HOVER))
+                chip.bind("<Leave>", lambda e, w=chip: w.configure(bg=BG))
                 return chip
             except tk.TclError:
                 pass

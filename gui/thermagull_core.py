@@ -987,11 +987,11 @@ def mtg_symbol_png(code, size=26):
     """
     label = code.strip("{}")
     safe = "".join(c if c.isalnum() else "_" for c in label) or "x"
-    cache = thumbs_dir() / f"sym-{safe}-{size}.png"
+    cache = thumbs_dir() / f"sym-ui-{safe}-{size}.png"       # transparent, for the dark UI
     if cache.exists():
         return cache
     try:
-        _mtg().render_symbol(label, size=size).save(str(cache))
+        _mtg().render_symbol(label, size=size, ui=True).save(str(cache))
         return cache
     except Exception:
         return None

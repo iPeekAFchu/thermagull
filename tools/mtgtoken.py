@@ -305,16 +305,24 @@ def draw_rich(draw, box, text, size):
         y += line_h
 
 
-def render_symbol(label, size=26, pad=3):
-    """Draw a single mana/action symbol on white (as it looks on a card).
+def render_symbol(label, size=26, pad=3, ui=False):
+    """Draw a single mana/action symbol. `label` is the code without braces.
 
-    `label` is the code without braces, e.g. "T", "W", "W/U". Returns a small
-    grayscale PIL image. Used by the GUI to show symbols on the picker buttons.
+    Default: black-on-white, as it looks on a card (grayscale image).
+    ui=True: a transparent RGBA version for a dark interface - the symbol's
+    disc becomes an opaque light shape and the background (and the letter
+    inside it) are transparent, so there is no white box around it.
     """
     image = Image.new("L", (size + 2 * pad, size + 2 * pad), 255)
     draw = ImageDraw.Draw(image)
     draw_symbol(draw, pad, pad, size, label, font(SANS_BOLD, size))
-    return image
+    if not ui:
+        return image
+    # Invert so the black disc becomes white, then use that as the alpha:
+    # white disc -> opaque, white background and white letters -> transparent.
+    alpha = ImageOps.invert(image)
+    light = Image.new("L", image.size, 230)          # near-white disc colour
+    return Image.merge("RGBA", (light, light, light, alpha))
 
 
 # ---------------------------------------------------------------------------
