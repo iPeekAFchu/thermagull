@@ -1465,8 +1465,8 @@ class ThermagullApp:
         self.mtg_color_var.set(color or "Colorless")
         self.mtg_text.delete("1.0", "end")
         self.mtg_text.insert("1.0", text)
-        self.mtg_art_var.set("")
-        self.mtg_lib_var.set("")
+        # Keep the chosen picture (file or "From Images") so you can put the same
+        # art on several ready-made tokens without picking it again each time.
         self._mtg_update_command()
         self.mtg_preview()
 
