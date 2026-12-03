@@ -97,6 +97,17 @@ STRINGS = {
         "img_count": "{n} pictures in the library", "no_preview": "(no preview)",
         "confirm_del_image": "Delete this picture from the library?",
         "pick_image": "Choose a picture first", "added_image": "Added {name}",
+        "tab_mtg": "MTG tokens", "mtg_preset": "Ready-made token:",
+        "mtg_use_preset": "Use", "mtg_custom": "(custom)",
+        "mtg_name": "Name", "mtg_type": "Type line", "mtg_pt": "Power/Toughness",
+        "mtg_color": "Color", "mtg_text": "Rules text (symbols like {T} {G} {2})",
+        "mtg_art": "Picture (optional):", "mtg_copies": "Copies:", "mtg_cut": "Cut between cards",
+        "mtg_preview": "Preview", "mtg_save": "Save PNG...", "mtg_symbols": "Symbols...",
+        "mtg_command": "Command (run it yourself in a terminal):",
+        "mtg_need_name": "Give the token a name first",
+        "mtg_no_pillow": "MTG tokens need Pillow. It is bundled in the AppImage; "
+                         "on a plain Python install run: sudo dnf install python3-pillow",
+        "mtg_saved": "Saved {name}", "mtg_symbols_title": "Mana symbols",
     },
     "da": {
         "title": "Thermagull - styring af bonprinter",
@@ -160,6 +171,17 @@ STRINGS = {
         "img_count": "{n} billeder i biblioteket", "no_preview": "(ingen forhåndsvisning)",
         "confirm_del_image": "Slet dette billede fra biblioteket?",
         "pick_image": "Vælg et billede først", "added_image": "Tilføjede {name}",
+        "tab_mtg": "MTG-tokens", "mtg_preset": "Færdig token:",
+        "mtg_use_preset": "Brug", "mtg_custom": "(egen)",
+        "mtg_name": "Navn", "mtg_type": "Typelinje", "mtg_pt": "Styrke/Udholdenhed",
+        "mtg_color": "Farve", "mtg_text": "Regeltekst (symboler som {T} {G} {2})",
+        "mtg_art": "Billede (valgfrit):", "mtg_copies": "Antal:", "mtg_cut": "Klip mellem kort",
+        "mtg_preview": "Forhåndsvis", "mtg_save": "Gem PNG...", "mtg_symbols": "Symboler...",
+        "mtg_command": "Kommando (kør den selv i en terminal):",
+        "mtg_need_name": "Giv tokenet et navn først",
+        "mtg_no_pillow": "MTG-tokens kræver Pillow. Det er med i AppImage'en; "
+                         "på en almindelig Python-installation: sudo dnf install python3-pillow",
+        "mtg_saved": "Gemte {name}", "mtg_symbols_title": "Mana-symboler",
     },
 }
 
@@ -244,6 +266,17 @@ class ThermagullApp:
         self.thumb_refs = []                        # keep PhotoImage references alive
         self.image_cells = {}                       # Path -> its cell frame (to highlight)
         self.info_var = tk.StringVar()
+        # --- MTG token tab
+        self.mtg_preset_var = tk.StringVar()
+        self.mtg_name_var = tk.StringVar()
+        self.mtg_type_var = tk.StringVar()
+        self.mtg_pt_var = tk.StringVar()
+        self.mtg_color_var = tk.StringVar(value="White")
+        self.mtg_art_var = tk.StringVar()
+        self.mtg_copies_var = tk.StringVar(value="1")
+        self.mtg_cut_var = tk.BooleanVar(value=True)
+        self.mtg_cmd_var = tk.StringVar()
+        self.mtg_preview_image = None               # keep a reference or Tk drops it
 
         self._build_top()
         self._build_tabs()
@@ -375,14 +408,17 @@ class ThermagullApp:
         self.preview_tab = ttk.Frame(self.notebook, padding=10)
         self.printer_tab = ttk.Frame(self.notebook, padding=10)
         self.images_tab = ttk.Frame(self.notebook, padding=10)
+        self.mtg_tab = ttk.Frame(self.notebook, padding=10)
         self.notebook.add(self.control_tab)
         self.notebook.add(self.preview_tab)
         self.notebook.add(self.printer_tab)
         self.notebook.add(self.images_tab)
+        self.notebook.add(self.mtg_tab)
         self._build_control_tab(self.control_tab)
         self._build_preview_tab(self.preview_tab)
         self._build_printer_tab(self.printer_tab)
         self._build_images_tab(self.images_tab)
+        self._build_mtg_tab(self.mtg_tab)
 
     def _option_row(self, parent, variables, row):
         """A row of labelled dropdowns, one per Thermagull option."""
@@ -855,6 +891,7 @@ class ThermagullApp:
         self.notebook.tab(1, text=self.t("tab_preview"))
         self.notebook.tab(2, text=self.t("tab_printer"))
         self.notebook.tab(3, text=self.t("tab_images"))
+        self.notebook.tab(4, text=self.t("tab_mtg"))
         for i, key in enumerate(("sub_status", "sub_info", "sub_settings")):
             self.printer_book.tab(i, text=self.t(key))
         if self.webconfig is None:
@@ -1232,6 +1269,209 @@ class ThermagullApp:
             return
         self.selected_image = None
         self.refresh_images()
+
+    # ------------------------------------------------------------- MTG tokens
+    def _build_mtg_tab(self, tab):
+        """Design and print Magic: The Gathering tokens.
+
+        The fields are the single source of truth: picking a ready-made token
+        and pressing "Use" just fills them in, so the preview and the shown
+        command always match exactly what you see.
+        """
+        # Without Pillow we can't draw anything - say so and stop.
+        if not core.mtg_available():
+            ttk.Label(tab, text=self.t("mtg_no_pillow"), style="Dim.TLabel",
+                      wraplength=640, justify="left").pack(anchor="w", pady=20)
+            return
+
+        # --- top: ready-made token picker + symbols help
+        top = ttk.Frame(tab)
+        top.pack(fill="x")
+        self.tr(ttk.Label(top), "mtg_preset").pack(side="left")
+        self.mtg_preset_combo = ttk.Combobox(top, textvariable=self.mtg_preset_var,
+                                              state="readonly", width=14, values=core.mtg_presets())
+        self.mtg_preset_combo.pack(side="left", padx=6)
+        use_btn = self.tr(ttk.Button(top, command=self.mtg_load_preset), "mtg_use_preset")
+        use_btn.pack(side="left")
+        self.action_buttons.append(use_btn)
+        self.tr(ttk.Button(top, command=self.mtg_show_symbols), "mtg_symbols").pack(side="right")
+
+        # --- body: form on the left, live preview on the right
+        body = ttk.Frame(tab)
+        body.pack(fill="both", expand=True, pady=8)
+        form = ttk.Frame(body)
+        form.grid(row=0, column=0, sticky="nw")
+        preview = ttk.Frame(body)
+        preview.grid(row=0, column=1, sticky="n", padx=(16, 0))
+        body.columnconfigure(0, weight=1)
+
+        def text_field(row, key, var, width=30):
+            self.tr(ttk.Label(form), key).grid(row=row, column=0, sticky="w", pady=3)
+            entry = ttk.Entry(form, textvariable=var, width=width)
+            entry.grid(row=row, column=1, sticky="we", pady=3, padx=6)
+            return entry
+
+        text_field(0, "mtg_name", self.mtg_name_var)
+        text_field(1, "mtg_type", self.mtg_type_var)
+        text_field(2, "mtg_pt", self.mtg_pt_var, 10)
+        self.tr(ttk.Label(form), "mtg_color").grid(row=3, column=0, sticky="w", pady=3)
+        ttk.Combobox(form, textvariable=self.mtg_color_var, state="readonly",
+                     width=12, values=core.mtg_colors()).grid(row=3, column=1, sticky="w", pady=3, padx=6)
+
+        # Rules text: a small multi-line box (symbols are written as {T}, {G}, ...)
+        self.tr(ttk.Label(form), "mtg_text").grid(row=4, column=0, columnspan=2, sticky="w", pady=(8, 2))
+        self.mtg_text = tk.Text(form, height=4, width=36, bg=PANEL, fg=FG, insertbackground=ACCENT,
+                                relief="flat", highlightthickness=1, highlightbackground=BORDER,
+                                highlightcolor=ACCENT, font=FONT_SMALL, wrap="word")
+        self.mtg_text.grid(row=5, column=0, columnspan=2, sticky="we")
+
+        # Picture (optional)
+        art_row = ttk.Frame(form)
+        art_row.grid(row=6, column=0, columnspan=2, sticky="we", pady=(8, 2))
+        self.tr(ttk.Label(art_row), "mtg_art").pack(side="left")
+        ttk.Entry(art_row, textvariable=self.mtg_art_var, width=18).pack(side="left", padx=6)
+        ttk.Button(art_row, text="...", width=3, command=self.mtg_choose_art).pack(side="left")
+
+        # Copies + cut
+        opt_row = ttk.Frame(form)
+        opt_row.grid(row=7, column=0, columnspan=2, sticky="we", pady=(8, 2))
+        self.tr(ttk.Label(opt_row), "mtg_copies").pack(side="left")
+        ttk.Spinbox(opt_row, from_=1, to=50, width=4, textvariable=self.mtg_copies_var).pack(side="left", padx=6)
+        self.tr(ttk.Checkbutton(opt_row, variable=self.mtg_cut_var), "mtg_cut").pack(side="left", padx=12)
+
+        # Buttons
+        button_row = ttk.Frame(form)
+        button_row.grid(row=8, column=0, columnspan=2, sticky="we", pady=(10, 2))
+        for key, command, style in (("mtg_preview", self.mtg_preview, "TButton"),
+                                    ("print", self.mtg_print, "Accent.TButton"),
+                                    ("mtg_save", self.mtg_save, "TButton")):
+            button = self.tr(ttk.Button(button_row, command=command, style=style), key)
+            button.pack(side="left", padx=(0, 6))
+            self.action_buttons.append(button)
+        form.columnconfigure(1, weight=1)
+
+        # Live preview picture
+        self.mtg_canvas = tk.Label(preview, bg="#0d1016", width=24, height=16)
+        self.mtg_canvas.pack()
+
+        # The equivalent command, so the user can make the same token by hand
+        cmd_box = ttk.Frame(tab)
+        cmd_box.pack(fill="x", pady=(4, 0))
+        self.tr(ttk.Label(cmd_box, style="Dim.TLabel"), "mtg_command").pack(anchor="w")
+        cmd_entry = ttk.Entry(cmd_box, textvariable=self.mtg_cmd_var, state="readonly")
+        cmd_entry.pack(fill="x", pady=(2, 0))
+
+        # Keep the command line in step with the fields as they change
+        for var in (self.mtg_name_var, self.mtg_type_var, self.mtg_pt_var, self.mtg_color_var,
+                    self.mtg_art_var, self.mtg_copies_var):
+            var.trace_add("write", lambda *_: self._mtg_update_command())
+        self.mtg_cut_var.trace_add("write", lambda *_: self._mtg_update_command())
+        self.mtg_text.bind("<KeyRelease>", lambda e: self._mtg_update_command())
+
+    def _mtg_fields(self):
+        """Collect the five fields (plus art) from the form into a dict."""
+        return {
+            "name": self.mtg_name_var.get(),
+            "type_line": self.mtg_type_var.get(),
+            "pt": self.mtg_pt_var.get(),
+            "color": self.mtg_color_var.get(),
+            "text": self.mtg_text.get("1.0", "end-1c"),
+            "art": self.mtg_art_var.get(),
+        }
+
+    def _mtg_copies(self):
+        try:
+            return max(1, int(self.mtg_copies_var.get()))
+        except ValueError:
+            return 1
+
+    def _mtg_update_command(self):
+        """Refresh the read-only command box; empty while there is no name yet."""
+        try:
+            self.mtg_cmd_var.set(core.mtg_command(self._mtg_fields(),
+                                                  self._mtg_copies(), self.mtg_cut_var.get()))
+        except RuntimeError:
+            self.mtg_cmd_var.set("")
+
+    def mtg_load_preset(self):
+        """Fill the fields from the chosen ready-made token, then preview it."""
+        key = self.mtg_preset_var.get().strip()
+        preset = core.mtg_preset(key) if key else None
+        if not preset:
+            return
+        name, type_line, pt, color, text = preset
+        self.mtg_name_var.set(name)
+        self.mtg_type_var.set(type_line)
+        self.mtg_pt_var.set(pt)
+        self.mtg_color_var.set(color or "Colorless")
+        self.mtg_text.delete("1.0", "end")
+        self.mtg_text.insert("1.0", text)
+        self.mtg_art_var.set("")
+        self._mtg_update_command()
+        self.mtg_preview()
+
+    def mtg_choose_art(self):
+        path = filedialog.askopenfilename(
+            title=self.t("mtg_art"),
+            filetypes=[("Images", "*.png *.gif *.jpg *.jpeg *.bmp *.webp *.tif *.tiff"),
+                       ("All files", "*")])
+        if path:
+            self.mtg_art_var.set(path)
+
+    def _mtg_show_card(self, png_path):
+        """Load a rendered card PNG into the preview label, shrunk to fit."""
+        try:
+            image = tk.PhotoImage(file=str(png_path))
+        except tk.TclError:
+            return
+        factor = max(1, (max(image.width(), image.height()) + 319) // 320)
+        if factor > 1:
+            image = image.subsample(factor, factor)
+        self.mtg_preview_image = image                  # keep a reference alive
+        self.mtg_canvas.configure(image=image, width=image.width(), height=image.height())
+
+    def mtg_preview(self):
+        """Render the current token to a temp PNG and show it."""
+        if not self.mtg_name_var.get().strip():
+            self.log(self.t("mtg_need_name"), "bad")
+            return
+        out = Path(core.thumbs_dir().parent) / "mtg-preview.png"
+        self.run_job(self.t("mtg_preview"),
+                     lambda: core.mtg_render_png(self._mtg_fields(), out),
+                     lambda r: self._mtg_show_card(r))
+
+    def mtg_print(self):
+        """Send the current token to the printer."""
+        name = self.get_queue()
+        if not name:
+            return
+        if not self.mtg_name_var.get().strip():
+            self.log(self.t("mtg_need_name"), "bad")
+            return
+        fields = self._mtg_fields()
+        ip = self.ip_var.get().strip()
+        copies, cut = self._mtg_copies(), self.mtg_cut_var.get()
+        self.run_job(self.t("print"),
+                     lambda: core.mtg_print(name, ip, fields, copies, cut),
+                     lambda r: self.report(self.t("print"), r))
+
+    def mtg_save(self):
+        """Save the current token as a PNG the user picks."""
+        if not self.mtg_name_var.get().strip():
+            self.log(self.t("mtg_need_name"), "bad")
+            return
+        path = filedialog.asksaveasfilename(defaultextension=".png",
+                                            filetypes=[("PNG image", "*.png")])
+        if not path:
+            return
+        self.run_job(self.t("mtg_save"),
+                     lambda: core.mtg_render_png(self._mtg_fields(), path),
+                     lambda r: self.log(self.t("mtg_saved").format(name=Path(r).name), "good"))
+
+    def mtg_show_symbols(self):
+        """Pop up the list of mana symbols usable in the rules text."""
+        from tkinter import messagebox
+        messagebox.showinfo(self.t("mtg_symbols_title"), core.mtg_symbols())
 
     # -------------------------------------------------------------- close
     def on_close(self):

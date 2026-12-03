@@ -177,12 +177,12 @@ cmd_appimage() {
     fi
     # Only what the build needs. build/ in $dest is kept, so downloads are reused.
     local item
-    for item in filter ppd gui packaging tests install.sh uninstall.sh \
+    for item in filter ppd gui tools packaging tests install.sh uninstall.sh \
                 deploy.sh build-appimage.sh README.md; do
         rm -rf "${dest:?}/$item"
         cp -r "$HERE/$item" "$dest/$item"
     done
-    rm -rf "$dest/gui/__pycache__" "$dest/tests/out"
+    rm -rf "$dest/gui/__pycache__" "$dest/tools/__pycache__" "$dest/tests/out"
     bash "$dest/build-appimage.sh"
     msg "Start it with: $dest/Thermagull-x86_64.AppImage" \
         "Start den med: $dest/Thermagull-x86_64.AppImage"

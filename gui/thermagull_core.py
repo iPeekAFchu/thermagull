@@ -889,3 +889,145 @@ def print_image(queue, path):
                 temp.unlink()
             except OSError:
                 pass
+
+
+# ---------------------------------------------------------------------------
+# MTG tokens
+# ---------------------------------------------------------------------------
+# The token generator (tools/mtgtoken.py) needs Pillow. We import it lazily so
+# the rest of the GUI still works on a system without Pillow; in the AppImage
+# Pillow is bundled under ROOT/vendor.
+TOOLS_DIR = ROOT / "tools"
+VENDOR_DIR = ROOT / "vendor"          # bundled third-party packages (Pillow) in the AppImage
+_mtg_module = None
+
+
+def _mtg():
+    """Import and cache tools/mtgtoken.py, or raise a friendly error."""
+    global _mtg_module
+    if _mtg_module is not None:
+        return _mtg_module
+    for path in (VENDOR_DIR, TOOLS_DIR):          # vendor first so bundled Pillow wins
+        if path.is_dir() and str(path) not in sys.path:
+            sys.path.insert(0, str(path))
+    try:
+        import mtgtoken                           # type: ignore
+    except ImportError as err:
+        # Almost always "No module named 'PIL'"
+        raise RuntimeError(f"MTG tokens need Pillow (python3-pillow): {err}") from err
+    _mtg_module = mtgtoken
+    return mtgtoken
+
+
+def mtg_available():
+    """True if the token generator (and Pillow) can be loaded."""
+    try:
+        _mtg()
+        return True
+    except RuntimeError:
+        return False
+
+
+def mtg_presets():
+    """List of ready-made token keys, in a sensible order."""
+    return list(_mtg().PRESETS.keys())
+
+
+def mtg_preset(key):
+    """(name, type_line, pt, color, text) for one preset key, or None."""
+    return _mtg().PRESETS.get(key.lower())
+
+
+def mtg_colors():
+    return list(_mtg().COLORS)
+
+
+def mtg_symbols():
+    """The help text listing every {symbol} usable in the rules text."""
+    return _mtg().SYMBOL_HELP
+
+
+# A token is described by five explicit fields plus an optional art path. The
+# GUI is the single source of truth: "Use preset" just fills the fields in, so
+# what you see is exactly what gets drawn and what the shown command says.
+def _norm(fields):
+    """Fill in a sensible type line and clean up the five text fields."""
+    name = (fields.get("name") or "").strip()
+    if not name:
+        raise RuntimeError("Give the token a name first.")
+    type_line = (fields.get("type_line") or "").strip() or f"Token Creature - {name}"
+    return {
+        "name": name,
+        "type_line": type_line,
+        "pt": (fields.get("pt") or "").strip(),
+        "color": (fields.get("color") or "").strip(),
+        "text": (fields.get("text") or "").strip(),
+        "art": (fields.get("art") or "").strip() or None,
+    }
+
+
+def _mtg_card(fields):
+    """Render one card image straight from the five fields."""
+    mtg = _mtg()
+    f = _norm(fields)
+    return mtg.render(f["name"], f["type_line"], f["pt"], f["color"], f["text"], f["art"])
+
+
+def mtg_render_png(fields, path):
+    """Render a token card and save it as a PNG (used for the live preview)."""
+    _mtg_card(fields).save(str(path))
+    return path
+
+
+def mtg_print(queue, ip, fields, copies=1, cut=True):
+    """Render the card and send it to the printer. Returns (0, message)."""
+    mtg = _mtg()
+    card = _mtg_card(fields)
+    data = mtg.escpos_bytes([card] * max(1, copies), cut=cut)
+    address = mtg.resolve_ip(ip or None, queue or DEFAULT_QUEUE)
+    if not address:
+        raise RuntimeError("Could not find the printer (no IP from the queue). "
+                           "Set the printer IP on the Control panel tab.")
+    mtg.send(address, data)
+    return (0, f"Sent {max(1, copies)} card(s) to {address}")
+
+
+def _matching_preset(f):
+    """If the fields exactly match a preset (so we can show the short command)."""
+    for key, base in _mtg().PRESETS.items():
+        bname, btype, bpt, bcolor, btext = base
+        if (f["name"] == bname and f["type_line"] == btype and f["pt"] == bpt
+                and f["color"] == bcolor and f["text"] == btext):
+            return key
+    return None
+
+
+def mtg_command(fields, copies=1, cut=True):
+    """The equivalent command line, so the user can make the same tokens by hand."""
+    f = _norm(fields)
+    parts = ["python3", "tools/mtgtoken.py"]
+    preset = None if f["art"] else _matching_preset(f)
+    if preset:                                    # unchanged preset -> short command
+        parts.append(preset)
+    else:                                         # spell out every field that is set
+        parts += ["--name", _shell_quote(f["name"])]
+        parts += ["--type", _shell_quote(f["type_line"])]
+        parts += ["--pt", _shell_quote(f["pt"])]          # always shown ('' means no P/T)
+        if f["color"]:
+            parts += ["--color", _shell_quote(f["color"])]
+        if f["text"]:
+            parts += ["--text", _shell_quote(f["text"])]
+        if f["art"]:
+            parts += ["--art", _shell_quote(f["art"])]
+    if copies and copies > 1:
+        parts += ["-a", str(copies)]
+    if not cut:
+        parts.append("--no-cut")
+    return " ".join(parts)
+
+
+def _shell_quote(value):
+    """Wrap a value in single quotes for the shown command if it needs it."""
+    if value and all(c.isalnum() or c in "-_./" for c in value):
+        return value
+    return "'" + value.replace("'", "'\\''") + "'"

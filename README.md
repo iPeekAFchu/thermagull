@@ -90,6 +90,15 @@ Example: `lp -d Thermagull -o CutMode=Job -o DitherMode=Threshold receipt.txt`
   folder and stay between runs), print any of them, or delete them. PNG/GIF get a
   thumbnail on their own; other formats get one too if ImageMagick (`convert`) is
   installed, otherwise a placeholder. Printing works for every format either way.
+- **MTG tokens**: design and print Magic: The Gathering tokens (same 63x88 mm
+  proportion as a real card). Pick a ready-made token (soldier, zombie, treasure,
+  ...) and press *Use* to fill the fields, or type your own name, type line,
+  power/toughness, color and rules text. Mana symbols like `{T}`, `{G}`, `{2}` in
+  the rules text are drawn as little icons. You get a live preview, can print any
+  number of copies, and can save the card as a PNG. The box at the bottom shows the
+  exact `tools/mtgtoken.py` command for the current token, so you can make the same
+  ones from a terminal. This tab needs Pillow; it is bundled in the AppImage, and on
+  a plain Python run it needs `sudo dnf install python3-pillow`.
 
 About the VGA port on the TM-T88V-i: Epson's technical reference for TM-i firmware 4.x lists
 the analog RGB (VGA) port as "currently not available". It was only used by Epson's own
@@ -174,6 +183,33 @@ it can see private repos too; without a token it prints public pushes. The
 fortunes in `oracle.py` and the loot table in `dice.py` are plain lists you
 can edit.
 
+## MTG tokens (tools/mtgtoken.py)
+
+Draw and print Magic: The Gathering tokens. This one needs Pillow
+(`sudo dnf install python3-pillow`); it is also the generator behind the GUI's
+**MTG tokens** tab, where you get a live preview and a *Use* button for the
+presets.
+
+```bash
+# A ready-made token (see --list for all of them)
+python3 tools/mtgtoken.py treasure
+python3 tools/mtgtoken.py soldier -a 6           # six copies, cut individually
+
+# Your own token; {T} {G} {2} ... become mana symbols (see --symbols)
+python3 tools/mtgtoken.py --name "Squirrel" --pt 1/1 --color Green \
+        --text "When this creature dies, create a Food token."
+
+# Use your own picture, or save the card instead of printing it
+python3 tools/mtgtoken.py zombie --art ~/Pictures/zombie.png
+python3 tools/mtgtoken.py angel --save angel.png
+```
+
+The printer IP is read from the CUPS queue (`--queue`, default `Thermagull`),
+or give `--ip`. Drop a picture named after a token into
+`~/.local/share/thermagull/mtg-art/` (e.g. `goblin.png`) and it is used
+automatically. The presets and colors are plain tables near the top of the
+file, so you can add your own.
+
 ## Known limitations
 - PPD drivers are deprecated in CUPS. They still work in CUPS 2.4, but CUPS 3
   will need a Printer Application instead.
@@ -199,6 +235,7 @@ tools/qrbon.py              print a QR receipt (link, WiFi or text)
 tools/oracle.py             the Seagull Oracle (random fortune)
 tools/dice.py               dice roller and loot drop
 tools/gitbon.py             print a receipt on every GitHub push
+tools/mtgtoken.py           draw and print Magic: The Gathering tokens (needs Pillow)
 LICENSE                     MIT license
 ```
 

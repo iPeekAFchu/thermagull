@@ -99,10 +99,24 @@ TCL_LIBRARY="$TCL_DIR" TK_LIBRARY="$TK_DIR" "$PY_BIN" -c "import tkinter; tkinte
 msg "Copying Thermagull" "Kopierer Thermagull"
 DEST="$APPDIR/opt/thermagull"
 mkdir -p "$DEST"
-cp -r "$HERE/gui" "$HERE/filter" "$HERE/ppd" "$HERE/packaging" "$DEST/"
+cp -r "$HERE/gui" "$HERE/filter" "$HERE/ppd" "$HERE/packaging" "$HERE/tools" "$DEST/"
 cp "$HERE/install.sh" "$HERE/uninstall.sh" "$HERE/README.md" "$DEST/"
-rm -rf "$DEST/gui/__pycache__"
+rm -rf "$DEST/gui/__pycache__" "$DEST/tools/__pycache__"
 chmod 0755 "$DEST/filter/rastertothermagull" "$DEST/install.sh" "$DEST/uninstall.sh"
+
+# --- Pillow, for the MTG token generator (tools/mtgtoken.py) ----------------
+# The bundled Python has no Pillow, so install it into opt/thermagull/vendor.
+# thermagull_core adds that folder to sys.path, so the MTG tab can draw cards.
+# Needs internet (same first-build requirement as the downloads above).
+msg "Adding Pillow (for MTG tokens)" "Tilføjer Pillow (til MTG-tokens)"
+VENDOR="$DEST/vendor"
+mkdir -p "$VENDOR"
+if "$PY_BIN" -m pip install --no-cache-dir --no-compile --target "$VENDOR" Pillow; then
+    rm -rf "$VENDOR"/*.dist-info/RECORD "$VENDOR"/bin     # trim a little dead weight
+else
+    msg "WARNING: Pillow did not install - the MTG tab will be turned off" \
+        "ADVARSEL: Pillow blev ikke installeret - MTG-fanen bliver slået fra"
+fi
 
 cp "$HERE/packaging/thermagull.desktop" "$APPDIR/thermagull.desktop"
 cp "$HERE/packaging/thermagull.png" "$APPDIR/thermagull.png"
