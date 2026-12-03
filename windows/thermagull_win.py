@@ -32,6 +32,18 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+# The shared files (gui/, tools/) are bundled into the .exe as plain data, so
+# PyInstaller never reads their imports. Everything THEY need is imported here
+# too, purely so PyInstaller packs it. Without this the .exe starts with
+# "cannot import name 'ImageDraw' from 'PIL'".
+import argparse, base64, datetime, getpass, html.parser, math, re      # noqa: F401,E401
+import shutil, subprocess, tempfile                                    # noqa: F401,E401
+import urllib.error, urllib.parse, urllib.request                      # noqa: F401,E401
+import xml.etree.ElementTree                                           # noqa: F401
+import tkinter.font                                                    # noqa: F401
+from tkinter import simpledialog                                       # noqa: F401
+from PIL import Image, ImageDraw, ImageFont, ImageOps                  # noqa: F401
+
 # --- find the shared code (gui/ and tools/), whether run from source or frozen
 if getattr(sys, "frozen", False):
     BASE = Path(sys._MEIPASS)                     # PyInstaller unpacks here
