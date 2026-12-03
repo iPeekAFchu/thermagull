@@ -224,6 +224,13 @@ TCP 9100 - no driver, just type the printer's IP. The CUPS driver install and
 the CUPS preview are Linux-only and are not part of it. Build a single `.exe`
 with `windows\build_exe.bat` (PyInstaller); see `windows/README.md`.
 
+## macOS (macos/)
+
+macOS uses CUPS too, so it runs almost the same as Linux: the driver, the queue
+and the GUI all work, and the printer becomes a normal system printer. Only the
+install differs - `macos/install-macos.sh` (or just `sudo ./deploy.sh install
+<ip>`, which picks the macOS script on a Mac). See `macos/README.md`.
+
 ## Known limitations
 - PPD drivers are deprecated in CUPS. They still work in CUPS 2.4, but CUPS 3
   will need a Printer Application instead.

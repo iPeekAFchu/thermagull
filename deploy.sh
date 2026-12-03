@@ -61,7 +61,12 @@ cmd_install() {
     local ip
     ip="$(ask_ip "${1:-}")"
     need_root install "$ip"
-    bash "$HERE/install.sh" "$ip" "$QUEUE"
+    # macOS uses CUPS too, but needs the macOS install script (BSD tools, no systemd)
+    if [[ "$(uname)" == "Darwin" ]]; then
+        bash "$HERE/macos/install-macos.sh" "$ip" "$QUEUE"
+    else
+        bash "$HERE/install.sh" "$ip" "$QUEUE"
+    fi
 }
 
 cmd_remove() {
