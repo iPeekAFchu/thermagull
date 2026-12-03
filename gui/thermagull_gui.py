@@ -867,15 +867,32 @@ class ThermagullApp:
         and Save button reachable with the scrollbar (and the mouse wheel).
         """
         canvas = tk.Canvas(parent, bg=BG, highlightthickness=0)
-        bar = ttk.Scrollbar(parent, orient="vertical", command=canvas.yview)
+        if HAS_CTK:
+            try:
+                bar = ctk.CTkScrollbar(parent, orientation="vertical", command=canvas.yview)
+            except Exception:
+                bar = ttk.Scrollbar(parent, orient="vertical", command=canvas.yview)
+        else:
+            bar = ttk.Scrollbar(parent, orient="vertical", command=canvas.yview)
         inner = ttk.Frame(canvas)
         window = canvas.create_window((0, 0), window=inner, anchor="nw")
         canvas.configure(yscrollcommand=bar.set)
         canvas.pack(side="left", fill="both", expand=True)
-        bar.pack(side="right", fill="y")
-        # Grow the scroll region to the content, and keep the content as wide as the canvas
-        inner.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
-        canvas.bind("<Configure>", lambda e: canvas.itemconfigure(window, width=e.width))
+
+        def update_bar(*_):
+            # Only show the scrollbar when the content is actually taller than
+            # the visible area - otherwise an empty page still showed a bar.
+            canvas.configure(scrollregion=canvas.bbox("all"))
+            needed = inner.winfo_reqheight() > canvas.winfo_height() + 1
+            if needed:
+                bar.pack(side="right", fill="y")
+            else:
+                bar.pack_forget()
+                canvas.yview_moveto(0)
+
+        inner.bind("<Configure>", update_bar)
+        canvas.bind("<Configure>", lambda e: (canvas.itemconfigure(window, width=e.width),
+                                              update_bar()))
         # Mouse wheel scrolls while the pointer is over the area (X11 uses Button-4/5)
         def wheel(step):
             return lambda e: canvas.yview_scroll(step, "units")
