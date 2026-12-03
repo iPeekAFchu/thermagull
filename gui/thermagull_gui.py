@@ -264,6 +264,10 @@ BTN_STYLES = {
     "Accent.TButton": (ACCENT, HEADER_BG, ACCENT_HI, False, True,  (14, 7)),
     "Token.TButton":  (PANEL,  FG,       HOVER,     True,  False, (10, 5)),
     "TokenOn.TButton": (ACCENT, HEADER_BG, ACCENT_HI, True,  True,  (10, 5)),
+    # Tabs: the unselected pill is BG (so it looks like plain text), the
+    # selected one is a PANEL pill with amber text.
+    "Tab.TButton":    (BG,     DIM,      HOVER,     False, False, (16, 7)),
+    "TabOn.TButton":  (PANEL,  ACCENT,   PANEL,     False, True,  (16, 7)),
 }
 
 
@@ -652,25 +656,49 @@ class ThermagullApp:
         self._mana_bar(self.root).pack(fill="x")
 
     def _build_tabs(self):
-        self.notebook = ttk.Notebook(self.root)
-        self.notebook.pack(fill="both", expand=True, padx=12)
-        self.control_tab = ttk.Frame(self.notebook, padding=10)
-        self.preview_tab = ttk.Frame(self.notebook, padding=10)
-        self.printer_tab = ttk.Frame(self.notebook, padding=10)
-        self.images_tab = ttk.Frame(self.notebook, padding=10)
-        self.mtg_tab = ttk.Frame(self.notebook, padding=10)
-        self.notebook.add(self.control_tab)
-        self.notebook.add(self.preview_tab)
-        self.notebook.add(self.printer_tab)
-        self.notebook.add(self.images_tab)
-        self.notebook.add(self.mtg_tab)
+        # A rounded tab bar (buttons) above a container that shows one tab frame
+        # at a time. This replaces ttk.Notebook, whose tabs are square and can't
+        # be rounded. The selected tab is a PANEL pill with amber text.
+        bar = ttk.Frame(self.root)
+        bar.pack(fill="x", padx=12, pady=(6, 2))
+        container = ttk.Frame(self.root)
+        container.pack(fill="both", expand=True, padx=12)
+        container.rowconfigure(0, weight=1)
+        container.columnconfigure(0, weight=1)
+
+        self.control_tab = ttk.Frame(container, padding=10)
+        self.preview_tab = ttk.Frame(container, padding=10)
+        self.printer_tab = ttk.Frame(container, padding=10)
+        self.images_tab = ttk.Frame(container, padding=10)
+        self.mtg_tab = ttk.Frame(container, padding=10)
+        self._tabs = [("tab_control", self.control_tab), ("tab_preview", self.preview_tab),
+                      ("tab_printer", self.printer_tab), ("tab_images", self.images_tab),
+                      ("tab_mtg", self.mtg_tab)]
+        # Stack every frame in the same cell; select_tab raises the chosen one
+        for _, frame in self._tabs:
+            frame.grid(row=0, column=0, sticky="nsew")
+
+        self.tab_buttons = []
+        for index, (key, _) in enumerate(self._tabs):
+            button = self.tr(RoundedButton(bar, style="Tab.TButton",
+                                           command=lambda i=index: self.select_tab(i)), key)
+            button.pack(side="left", padx=(0, 4))
+            self.tab_buttons.append(button)
+
         self._build_control_tab(self.control_tab)
         self._build_preview_tab(self.preview_tab)
         self._build_printer_tab(self.printer_tab)
         self._build_images_tab(self.images_tab)
         self._build_mtg_tab(self.mtg_tab)
-        # Keep the MTG "From Images" dropdown fresh when a tab is opened
-        self.notebook.bind("<<NotebookTabChanged>>", lambda e: self._mtg_refresh_library())
+        self.select_tab(0)
+
+    def select_tab(self, index):
+        """Show one tab and light up its button."""
+        self.current_tab = index
+        for i, button in enumerate(self.tab_buttons):
+            button.configure(style="TabOn.TButton" if i == index else "Tab.TButton")
+        self._tabs[index][1].tkraise()
+        self._mtg_refresh_library()             # keep the MTG dropdown fresh
 
     def _option_row(self, parent, variables, row):
         """A row of labelled dropdowns, one per Thermagull option."""
@@ -1137,11 +1165,7 @@ class ThermagullApp:
         self.root.title(self.t("title"))
         for widget, key in self.texts:
             widget.configure(text=self.t(key))
-        self.notebook.tab(0, text=self.t("tab_control"))
-        self.notebook.tab(1, text=self.t("tab_preview"))
-        self.notebook.tab(2, text=self.t("tab_printer"))
-        self.notebook.tab(3, text=self.t("tab_images"))
-        self.notebook.tab(4, text=self.t("tab_mtg"))
+        # The main tab labels are RoundedButtons, already updated by the loop above
         for i, key in enumerate(("sub_status", "sub_info", "sub_settings")):
             self.printer_book.tab(i, text=self.t(key))
         if self.webconfig is None:
