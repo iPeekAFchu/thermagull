@@ -176,6 +176,10 @@ cmd_gui() {
         msg "Note: Pillow is missing, so the MTG tokens tab is off (sudo dnf install python3-pillow)" \
             "Bemærk: Pillow mangler, så MTG-fanen er slået fra (sudo dnf install python3-pillow)"
     fi
+    if ! python3 -c "import customtkinter" >/dev/null 2>&1; then
+        msg "Note: CustomTkinter is missing, so fields are square (pip install --user customtkinter)" \
+            "Bemærk: CustomTkinter mangler, så felterne er firkantede (pip install --user customtkinter)"
+    fi
     exec python3 "$HERE/gui/thermagull_gui.py"
 }
 

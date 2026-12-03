@@ -111,7 +111,9 @@ Run it straight from this folder - even on an SMB share - with no copy:
 bash deploy.sh gui           # needs: sudo dnf install python3-tkinter python3-pillow
 ```
 Python only reads the `.py` files, so no exec bit or local copy is needed. This
-is the way to run from the main folder on a network share.
+is the way to run from the main folder on a network share. For rounded
+dropdowns and text fields, also `pip install --user customtkinter` (optional -
+without it the fields are square; it is bundled in the AppImage).
 
 Or build a self-contained AppImage that brings its own Python and Tk:
 ```bash

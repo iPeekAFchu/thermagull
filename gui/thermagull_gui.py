@@ -30,7 +30,22 @@ from tkinter import filedialog, ttk
 # The AppImage starts Python in isolated mode (-I), which does not add this
 # file's folder to the import path. Add it ourselves so thermagull_core is found.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+# Bundled third-party packages (Pillow, CustomTkinter) live here in the AppImage
+_vendor = Path(__file__).resolve().parent.parent / "vendor"
+if _vendor.is_dir():
+    sys.path.insert(0, str(_vendor))
 import thermagull_core as core  # noqa: E402  (import after the path fix on purpose)
+
+# CustomTkinter gives rounded dropdowns and text fields. It is optional: if it
+# is not installed the app still runs, just with the plain (square) ttk fields.
+# (In the AppImage it is bundled, like Pillow.)
+try:
+    import customtkinter as ctk  # noqa: E402
+    ctk.set_appearance_mode("dark")
+    HAS_CTK = True
+except Exception:                  # not installed, or failed to load
+    ctk = None
+    HAS_CTK = False
 
 # ---------------------------------------------------------------------------
 # Texts in English (default) and Danish
@@ -545,6 +560,65 @@ class ThermagullApp:
         self.texts.append((widget, key))
         return widget
 
+    # ---------------------------------------------------- rounded input fields
+    # These return a CustomTkinter widget (rounded) when it is available, and
+    # fall back to the plain ttk widget otherwise. Only the boxy inputs -
+    # text fields, dropdowns and checkboxes - are swapped; everything else is
+    # unchanged, so the working features are untouched.
+    @staticmethod
+    def _char_px(chars):
+        return int(chars * 7 + 16) if chars else None
+
+    def _entry(self, parent, textvariable=None, width=None, show=None, bg=BG):
+        if HAS_CTK:
+            try:
+                kw = dict(textvariable=textvariable, fg_color=PANEL, border_color=BORDER,
+                          text_color=FG, corner_radius=6, height=28, bg_color=bg)
+                if show:
+                    kw["show"] = show
+                px = self._char_px(width)
+                if px:
+                    kw["width"] = px
+                return ctk.CTkEntry(parent, **kw)
+            except Exception:
+                pass                               # ctk unhappy here -> plain field
+        kw = dict(textvariable=textvariable)
+        if width:
+            kw["width"] = width
+        if show:
+            kw["show"] = show
+        return ttk.Entry(parent, **kw)
+
+    def _menu(self, parent, variable, values, width=None, command=None, bg=BG):
+        """A readonly dropdown. command(value) runs when the choice changes."""
+        if HAS_CTK:
+            try:
+                return ctk.CTkOptionMenu(
+                    parent, variable=variable, values=list(values) or ["-"], command=command,
+                    fg_color=PANEL, button_color=ACCENT, button_hover_color=ACCENT_HI,
+                    text_color=FG, corner_radius=6, height=28, bg_color=bg,
+                    dropdown_fg_color=PANEL, dropdown_text_color=FG, dropdown_hover_color=HOVER,
+                    width=self._char_px(width) or 120)
+            except Exception:
+                pass
+        combo = ttk.Combobox(parent, textvariable=variable, values=list(values),
+                             state="readonly")
+        if width:
+            combo.configure(width=width)
+        if command:
+            combo.bind("<<ComboboxSelected>>", lambda e: command(variable.get()))
+        return combo
+
+    def _check(self, parent, variable, command=None, bg=BG):
+        if HAS_CTK:
+            try:
+                return ctk.CTkCheckBox(parent, text="", variable=variable, command=command,
+                                       fg_color=ACCENT, hover_color=ACCENT_HI, text_color=FG,
+                                       checkmark_color=HEADER_BG, corner_radius=5, bg_color=bg)
+            except Exception:
+                pass
+        return ttk.Checkbutton(parent, variable=variable, command=command)
+
     # ---------------------------------------------------------------- layout
     def _build_top(self):
         """A dark header band: seagull icon + name + tagline, queue box on the right."""
@@ -568,7 +642,7 @@ class ThermagullApp:
         # Right: language toggle and the queue name
         self.lang_button = RoundedButton(top, command=self.toggle_language, width=8, bg=HEADER_BG)
         self.lang_button.pack(side="right")
-        entry = ttk.Entry(top, textvariable=self.queue_var, width=14)
+        entry = self._entry(top, textvariable=self.queue_var, width=14, bg=HEADER_BG)
         entry.pack(side="right", padx=(4, 12))
         entry.bind("<Return>", lambda e: self.refresh())
         self.tr(ttk.Label(top, style="Header.TLabel"), "queue").pack(side="right")
@@ -595,14 +669,15 @@ class ThermagullApp:
         self._build_printer_tab(self.printer_tab)
         self._build_images_tab(self.images_tab)
         self._build_mtg_tab(self.mtg_tab)
+        # Keep the MTG "From Images" dropdown fresh when a tab is opened
+        self.notebook.bind("<<NotebookTabChanged>>", lambda e: self._mtg_refresh_library())
 
     def _option_row(self, parent, variables, row):
         """A row of labelled dropdowns, one per Thermagull option."""
         for col, (key, choices) in enumerate(core.OPTION_CHOICES.items()):
             self.tr(ttk.Label(parent, style="Dim.TLabel"), key).grid(
                 row=row, column=col, sticky="w", padx=4)
-            ttk.Combobox(parent, textvariable=variables[key], values=choices,
-                         state="readonly", width=15).grid(
+            self._menu(parent, variables[key], choices, width=15).grid(
                 row=row + 1, column=col, sticky="w", padx=4, pady=(0, 6))
 
     def _build_control_tab(self, tab):
@@ -623,7 +698,7 @@ class ThermagullApp:
         box = self.tr(ttk.LabelFrame(tab, style="Panel.TLabelframe", padding=8), "actions")
         box.pack(fill="x", pady=10)
         self.tr(ttk.Label(box), "ip").grid(row=0, column=0, sticky="w")
-        ttk.Entry(box, textvariable=self.ip_var, width=18).grid(row=0, column=1, sticky="w", padx=6)
+        self._entry(box, textvariable=self.ip_var, width=18).grid(row=0, column=1, sticky="w", padx=6)
         buttons = ttk.Frame(box)
         buttons.grid(row=1, column=0, columnspan=3, sticky="w", pady=(8, 0))
         self.action_buttons = []
@@ -701,9 +776,9 @@ class ThermagullApp:
         row = ttk.Frame(tab)
         row.pack(fill="x")
         self.tr(ttk.Label(row), "wc_user").pack(side="left")
-        ttk.Entry(row, textvariable=self.wc_user_var, width=10).pack(side="left", padx=(4, 12))
+        self._entry(row, textvariable=self.wc_user_var, width=10).pack(side="left", padx=(4, 12))
         self.tr(ttk.Label(row), "wc_password").pack(side="left")
-        entry = ttk.Entry(row, textvariable=self.wc_pass_var, width=14, show="*")
+        entry = self._entry(row, textvariable=self.wc_pass_var, width=14, show="*")
         entry.pack(side="left", padx=(4, 12))
         entry.bind("<Return>", lambda e: self.do_login())
         self.login_button = self.tr(RoundedButton(row, command=self.do_login, style="Accent.TButton"), "login")
@@ -727,10 +802,10 @@ class ThermagullApp:
         row = ttk.Frame(page)
         row.pack(fill="x")
         self.tr(RoundedButton(row, command=self.check_status, style="Accent.TButton"), "check_now").pack(side="left")
-        self.tr(ttk.Checkbutton(row, variable=self.auto_var, command=self._auto_toggled), "auto_refresh").pack(
+        self.tr(self._check(row, variable=self.auto_var, command=self._auto_toggled), "auto_refresh").pack(
             side="left", padx=12)
         self.tr(ttk.Label(row), "device_id").pack(side="left")
-        ttk.Entry(row, textvariable=self.devid_var, width=16).pack(side="left", padx=4)
+        self._entry(row, textvariable=self.devid_var, width=16).pack(side="left", padx=4)
         ttk.Label(page, textvariable=self.raw_var, style="Dim.TLabel").pack(anchor="w", pady=(6, 0))
         # One coloured line per status flag goes into this frame
         self.flags_frame = ttk.Frame(page)
@@ -752,10 +827,9 @@ class ThermagullApp:
         """One 'label  [entry or dropdown]' row bound to self.setting_vars[key]."""
         self.tr(ttk.Label(parent, width=24), key).grid(row=row, column=0, sticky="w", pady=1)
         if choices:
-            widget = ttk.Combobox(parent, textvariable=self.setting_vars[key], values=choices,
-                                  state="readonly", width=width - 3)
+            widget = self._menu(parent, self.setting_vars[key], choices, width=width - 3)
         else:
-            widget = ttk.Entry(parent, textvariable=self.setting_vars[key], width=width)
+            widget = self._entry(parent, textvariable=self.setting_vars[key], width=width)
         widget.grid(row=row, column=1, sticky="w", pady=1)
 
     def _vscroll(self, parent):
@@ -821,9 +895,9 @@ class ThermagullApp:
         box = self.tr(ttk.LabelFrame(left, style="Panel.TLabelframe", padding=6), "grp_password")
         box.pack(fill="x")
         self.tr(ttk.Label(box, width=24), "new_password").grid(row=0, column=0, sticky="w")
-        ttk.Entry(box, textvariable=self.pw1_var, show="*", width=22).grid(row=0, column=1, sticky="w")
+        self._entry(box, textvariable=self.pw1_var, show="*", width=22).grid(row=0, column=1, sticky="w")
         self.tr(ttk.Label(box, width=24), "repeat_password").grid(row=1, column=0, sticky="w")
-        ttk.Entry(box, textvariable=self.pw2_var, show="*", width=22).grid(row=1, column=1, sticky="w")
+        self._entry(box, textvariable=self.pw2_var, show="*", width=22).grid(row=1, column=1, sticky="w")
         b = self.tr(RoundedButton(box, command=self.save_password), "change_password")
         b.grid(row=2, column=1, sticky="w", pady=(4, 0))
         self.action_buttons.append(b)
@@ -837,7 +911,7 @@ class ThermagullApp:
                 ("DNSServerIPAddress2", None), ("DNSServerIPAddress3", None)]
         for i, (key, choices) in enumerate(rows):
             self._setting_row(box, i, key, choices, width=18)
-        self.tr(ttk.Checkbutton(box, variable=self.move_queue_var), "move_queue").grid(
+        self.tr(self._check(box, variable=self.move_queue_var), "move_queue").grid(
             row=len(rows), column=0, columnspan=2, sticky="w", pady=(4, 0))
         warn = self.tr(ttk.Label(box, foreground=ACCENT, wraplength=330), "net_warning")
         warn.grid(row=len(rows) + 1, column=0, columnspan=2, sticky="w", pady=4)
@@ -1358,6 +1432,7 @@ class ThermagullApp:
         self.image_cells.clear()
         pictures = core.list_images()
         self.image_count_var.set(self.t("img_count").format(n=len(pictures)))
+        self._mtg_refresh_library()                 # keep the MTG dropdown in step
         if self.selected_image not in pictures:
             self.selected_image = None
         if not pictures:
@@ -1422,6 +1497,7 @@ class ThermagullApp:
             self.log(self.t("added_image").format(name=added.name), "good")
             self.selected_image = added
             self.refresh_images()
+            self._mtg_refresh_library()             # show the new picture in MTG too
 
     def print_image(self):
         name = self.get_queue()
@@ -1521,18 +1597,17 @@ class ThermagullApp:
             return lbl
 
         label(0, "mtg_name")
-        ttk.Entry(details, textvariable=self.mtg_name_var).grid(row=0, column=1, sticky="we", pady=4)
+        self._entry(details, textvariable=self.mtg_name_var).grid(row=0, column=1, sticky="we", pady=4)
         label(1, "mtg_type")
-        ttk.Entry(details, textvariable=self.mtg_type_var).grid(row=1, column=1, sticky="we", pady=4)
+        self._entry(details, textvariable=self.mtg_type_var).grid(row=1, column=1, sticky="we", pady=4)
 
         # Power/Toughness and Color share one row to keep the form short
         label(2, "mtg_pt")
         pt_color = ttk.Frame(details)
         pt_color.grid(row=2, column=1, sticky="we", pady=4)
-        ttk.Entry(pt_color, textvariable=self.mtg_pt_var, width=8).pack(side="left")
+        self._entry(pt_color, textvariable=self.mtg_pt_var, width=8).pack(side="left")
         self.tr(ttk.Label(pt_color), "mtg_color").pack(side="left", padx=(16, 6))
-        ttk.Combobox(pt_color, textvariable=self.mtg_color_var, state="readonly",
-                     width=11, values=core.mtg_colors()).pack(side="left")
+        self._menu(pt_color, self.mtg_color_var, core.mtg_colors(), width=11).pack(side="left")
 
         # Rules text: a small multi-line box (symbols are written as {T}, {G}, ...)
         self.tr(ttk.Label(details, anchor="e", width=13), "mtg_text").grid(
@@ -1547,15 +1622,15 @@ class ThermagullApp:
         art.grid(row=4, column=0, columnspan=2, sticky="we", pady=(12, 0))
         art.columnconfigure(1, weight=1)
         self.tr(ttk.Label(art, width=13, anchor="e"), "mtg_file").grid(row=0, column=0, sticky="e", padx=(0, 8))
-        ttk.Entry(art, textvariable=self.mtg_art_var).grid(row=0, column=1, sticky="we")
+        self._entry(art, textvariable=self.mtg_art_var).grid(row=0, column=1, sticky="we")
         self.tr(RoundedButton(art, command=self.mtg_choose_art), "mtg_browse").grid(row=0, column=2, padx=(6, 0))
         self.tr(ttk.Label(art, width=13, anchor="e"), "mtg_from_images").grid(row=1, column=0, sticky="e", padx=(0, 8), pady=(6, 0))
-        # postcommand refreshes the list every time it drops down, so pictures
-        # added on the Images tab show up here without reopening the app.
-        self.mtg_lib_combo = ttk.Combobox(art, textvariable=self.mtg_lib_var, state="readonly",
-                                          values=[], postcommand=self._mtg_refresh_library)
+        # The list is refreshed when the MTG tab is shown and after an image is
+        # added (see _mtg_refresh_library), so new pictures appear here.
+        self.mtg_lib_combo = self._menu(art, self.mtg_lib_var, [], width=None,
+                                        command=lambda *_: self._mtg_pick_library())
         self.mtg_lib_combo.grid(row=1, column=1, columnspan=2, sticky="we", pady=(6, 0))
-        self.mtg_lib_combo.bind("<<ComboboxSelected>>", lambda e: self._mtg_pick_library())
+        self._mtg_refresh_library()                 # fill it in once at build
         # Make the current picture the saved default for the chosen ready-made
         # token (so it is used automatically), or clear that default again.
         default_row = ttk.Frame(art)
@@ -1582,7 +1657,7 @@ class ThermagullApp:
         actions.pack(fill="x", pady=(10, 0))
         self.tr(ttk.Label(actions), "mtg_copies").pack(side="left")
         ttk.Spinbox(actions, from_=1, to=50, width=4, textvariable=self.mtg_copies_var).pack(side="left", padx=6)
-        self.tr(ttk.Checkbutton(actions, variable=self.mtg_cut_var), "mtg_cut").pack(side="left", padx=12)
+        self.tr(self._check(actions, variable=self.mtg_cut_var), "mtg_cut").pack(side="left", padx=12)
         for key, command, style in (("mtg_save", self.mtg_save, "TButton"),
                                     ("print", self.mtg_print, "Accent.TButton"),
                                     ("mtg_preview", self.mtg_preview, "TButton")):
@@ -1596,7 +1671,7 @@ class ThermagullApp:
         self.tr(ttk.Label(cmd_box, style="Dim.TLabel"), "mtg_command").pack(anchor="w")
         cmd_row = ttk.Frame(cmd_box)
         cmd_row.pack(fill="x", pady=(2, 0))
-        ttk.Entry(cmd_row, textvariable=self.mtg_cmd_var, state="readonly").pack(
+        self._entry(cmd_row, textvariable=self.mtg_cmd_var).pack(
             side="left", fill="x", expand=True)
         self.tr(RoundedButton(cmd_row, command=self.mtg_copy_command), "mtg_copy").pack(side="left", padx=(6, 0))
 
@@ -1689,8 +1764,11 @@ class ThermagullApp:
 
     def _mtg_refresh_library(self):
         """Fill the dropdown with the kept Images-tab pictures (name -> path)."""
+        if not hasattr(self, "mtg_lib_combo"):
+            return                                  # MTG tab not built (no Pillow)
         self._mtg_art_map = {p.name: p for p in core.list_images()}
-        self.mtg_lib_combo.configure(values=list(self._mtg_art_map))
+        # CTkOptionMenu needs at least one value, so show a dash when empty.
+        self.mtg_lib_combo.configure(values=list(self._mtg_art_map) or ["-"])
 
     def _mtg_pick_library(self):
         """Use the picture chosen in the Images-library dropdown as the card art."""

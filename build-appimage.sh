@@ -114,14 +114,15 @@ chmod 0755 "$DEST/filter/rastertothermagull" "$DEST/install.sh" "$DEST/uninstall
 # The bundled Python has no Pillow, so install it into opt/thermagull/vendor.
 # thermagull_core adds that folder to sys.path, so the MTG tab can draw cards.
 # Needs internet (same first-build requirement as the downloads above).
-msg "Adding Pillow (for MTG tokens)" "Tilføjer Pillow (til MTG-tokens)"
+msg "Adding Pillow + CustomTkinter" "Tilføjer Pillow + CustomTkinter"
 VENDOR="$DEST/vendor"
 mkdir -p "$VENDOR"
-if "$PY_BIN" -m pip install --no-cache-dir --no-compile --target "$VENDOR" Pillow; then
+# Pillow -> MTG token drawing; CustomTkinter -> rounded dropdowns and fields.
+if "$PY_BIN" -m pip install --no-cache-dir --no-compile --target "$VENDOR" Pillow customtkinter; then
     rm -rf "$VENDOR"/*.dist-info/RECORD "$VENDOR"/bin     # trim a little dead weight
 else
-    msg "WARNING: Pillow did not install - the MTG tab will be turned off" \
-        "ADVARSEL: Pillow blev ikke installeret - MTG-fanen bliver slået fra"
+    msg "WARNING: Pillow/CustomTkinter did not install - MTG tab off, square fields" \
+        "ADVARSEL: Pillow/CustomTkinter blev ikke installeret - MTG-fane fra, firkantede felter"
 fi
 
 cp "$HERE/packaging/thermagull.desktop" "$APPDIR/thermagull.desktop"
