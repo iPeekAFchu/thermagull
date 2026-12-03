@@ -742,3 +742,105 @@ def time_now_params():
     now = datetime.datetime.now()
     return {"Year": str(now.year), "Month": str(now.month), "Day": str(now.day),
             "Hour": str(now.hour), "Minute": str(now.minute)}
+
+
+# ---------------------------------------------------------------------------
+# Image library: a folder of pictures the user keeps and can reprint.
+#
+# The pictures live in a data folder (survives app restarts). We can add a
+# copy of any picture, delete one, and make a small PNG thumbnail for the
+# grid. Thumbnails use an external converter (ImageMagick / GraphicsMagick)
+# when there is one; Tk itself can only show PNG/GIF, so other formats fall
+# back to a placeholder in the GUI.
+# ---------------------------------------------------------------------------
+import shutil
+
+# Formats we let into the library (CUPS can print all of these)
+IMAGE_EXTS = {".png", ".gif", ".jpg", ".jpeg", ".bmp", ".webp",
+              ".tif", ".tiff", ".ppm", ".pgm"}
+# Formats Tk's PhotoImage can show on its own, without a converter
+TK_NATIVE_EXTS = {".png", ".gif", ".ppm", ".pgm"}
+
+
+def _xdg_dir(var, default_sub):
+    base = os.environ.get(var) or str(Path.home() / default_sub)
+    return Path(base)
+
+
+def images_dir():
+    """The folder where kept pictures live (created on first use)."""
+    folder = _xdg_dir("XDG_DATA_HOME", ".local/share") / "thermagull" / "images"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def thumbs_dir():
+    folder = _xdg_dir("XDG_CACHE_HOME", ".cache") / "thermagull" / "thumbs"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def list_images():
+    """Every kept picture, newest first (so a freshly added one shows on top)."""
+    pics = [p for p in images_dir().iterdir()
+            if p.is_file() and p.suffix.lower() in IMAGE_EXTS]
+    return sorted(pics, key=lambda p: p.stat().st_mtime, reverse=True)
+
+
+def add_image(src):
+    """Copy a picture into the library. Returns the new path.
+
+    Never overwrites: if the name is taken, a number is added (cat-1.png).
+    """
+    src = Path(src)
+    if src.suffix.lower() not in IMAGE_EXTS:
+        raise ValueError(f"unsupported image type: {src.suffix}")
+    folder = images_dir()
+    dest = folder / src.name
+    count = 1
+    while dest.exists():
+        dest = folder / f"{src.stem}-{count}{src.suffix}"
+        count += 1
+    shutil.copy2(src, dest)
+    return dest
+
+
+def delete_image(path):
+    """Delete a picture, but only inside the library (never anywhere else)."""
+    path = Path(path).resolve()
+    if path.parent != images_dir().resolve():
+        raise ValueError("refusing to delete a file outside the image library")
+    path.unlink()
+
+
+def _converter():
+    """The first image converter we can find, or None."""
+    for tool in ("magick", "convert", "gm"):
+        found = find_tool(tool)
+        if found:
+            return (found, tool)
+    return None
+
+
+def make_thumbnail(src, max_px=150):
+    """Return a path to a small PNG preview of `src`, or None if we can't make one.
+
+    PNG/GIF can be shown by Tk directly, so they are returned as-is. For other
+    formats we shell out to a converter and cache the result in thumbs_dir().
+    """
+    src = Path(src)
+    if src.suffix.lower() in TK_NATIVE_EXTS:
+        return src                      # Tk can show these without help
+    tool = _converter()
+    if not tool:
+        return None
+    path, name = tool
+    cache = thumbs_dir() / f"{src.stem}-{int(src.stat().st_mtime)}.png"
+    if cache.exists():
+        return cache
+    if name == "gm":
+        cmd = [path, "convert", str(src), "-thumbnail", f"{max_px}x{max_px}", str(cache)]
+    else:                               # magick / convert
+        cmd = [path, str(src), "-thumbnail", f"{max_px}x{max_px}", str(cache)]
+    code, _ = run(cmd, timeout=20)
+    return cache if code == 0 and cache.exists() else None

@@ -92,6 +92,11 @@ STRINGS = {
         "pw_mismatch": "The two passwords are not the same", "change_password": "Change password",
         "confirm_password": "Change the printer's WebConfig password?\nWrite it down, there is no way to see it again.",
         "no_reboot": "Restart: the WebConfig API has no restart command. Turn the printer off and on.",
+        "tab_images": "Images", "add_image": "Add image...", "del_image": "Delete",
+        "no_images": "No pictures yet - add one with the button above.",
+        "img_count": "{n} pictures in the library", "no_preview": "(no preview)",
+        "confirm_del_image": "Delete this picture from the library?",
+        "pick_image": "Choose a picture first", "added_image": "Added {name}",
     },
     "da": {
         "title": "Thermagull - styring af bonprinter",
@@ -150,6 +155,11 @@ STRINGS = {
         "pw_mismatch": "De to adgangskoder er ikke ens", "change_password": "Skift adgangskode",
         "confirm_password": "Skift printerens WebConfig-adgangskode?\nSkriv den ned, den kan ikke ses igen.",
         "no_reboot": "Genstart: WebConfig API'et har ingen genstart-kommando. Sluk og tænd printeren.",
+        "tab_images": "Billeder", "add_image": "Tilføj billede...", "del_image": "Slet",
+        "no_images": "Ingen billeder endnu - tilføj et med knappen ovenfor.",
+        "img_count": "{n} billeder i biblioteket", "no_preview": "(ingen forhåndsvisning)",
+        "confirm_del_image": "Slet dette billede fra biblioteket?",
+        "pick_image": "Vælg et billede først", "added_image": "Tilføjede {name}",
     },
 }
 
@@ -229,6 +239,10 @@ class ThermagullApp:
             "DNSServerSettingMethod", "DNSServerIPAddress1", "DNSServerIPAddress2", "DNSServerIPAddress3")}
         self.loaded_net = {}                         # network values as last read, to show what changes
         self.pw1_var, self.pw2_var = tk.StringVar(), tk.StringVar()
+        self.selected_image = None                  # Path of the picture selected in the Images tab
+        self.image_count_var = tk.StringVar()
+        self.thumb_refs = []                        # keep PhotoImage references alive
+        self.image_cells = {}                       # Path -> its cell frame (to highlight)
         self.info_var = tk.StringVar()
 
         self._build_top()
@@ -360,12 +374,15 @@ class ThermagullApp:
         self.control_tab = ttk.Frame(self.notebook, padding=10)
         self.preview_tab = ttk.Frame(self.notebook, padding=10)
         self.printer_tab = ttk.Frame(self.notebook, padding=10)
+        self.images_tab = ttk.Frame(self.notebook, padding=10)
         self.notebook.add(self.control_tab)
         self.notebook.add(self.preview_tab)
         self.notebook.add(self.printer_tab)
+        self.notebook.add(self.images_tab)
         self._build_control_tab(self.control_tab)
         self._build_preview_tab(self.preview_tab)
         self._build_printer_tab(self.printer_tab)
+        self._build_images_tab(self.images_tab)
 
     def _option_row(self, parent, variables, row):
         """A row of labelled dropdowns, one per Thermagull option."""
@@ -837,6 +854,7 @@ class ThermagullApp:
         self.notebook.tab(0, text=self.t("tab_control"))
         self.notebook.tab(1, text=self.t("tab_preview"))
         self.notebook.tab(2, text=self.t("tab_printer"))
+        self.notebook.tab(3, text=self.t("tab_images"))
         for i, key in enumerate(("sub_status", "sub_info", "sub_settings")):
             self.printer_book.tab(i, text=self.t(key))
         if self.webconfig is None:
@@ -902,6 +920,9 @@ class ThermagullApp:
         for button in self.action_buttons:
             button.state(["disabled"] if busy else ["!disabled"])
         self.root.configure(cursor="watch" if busy else "")
+        # Print/Delete in the Images tab also depend on whether a picture is selected
+        if not busy and hasattr(self, "img_print_btn"):
+            self._update_image_buttons()
 
     def report(self, title, result):
         """Show the (exit_code, output) result of a command in the log."""
@@ -1075,6 +1096,142 @@ class ThermagullApp:
         path, options = self.file_path, self.job_options()
         self.run_job(self.t("print"), lambda: core.print_file(name, path, options),
                      lambda r: self.report(self.t("print"), r))
+
+    # ------------------------------------------------------ images library
+    COLS = 3                         # thumbnails per row in the grid
+
+    def _build_images_tab(self, tab):
+        """A kept library of pictures: add, print and delete them."""
+        top = ttk.Frame(tab)
+        top.pack(fill="x")
+        button = self.tr(ttk.Button(top, command=self.add_image, style="Accent.TButton"), "add_image")
+        button.pack(side="left")
+        self.action_buttons.append(button)
+        ttk.Label(top, textvariable=self.image_count_var, style="Dim.TLabel").pack(side="left", padx=12)
+        # Print / Delete act on the selected picture
+        self.img_delete_btn = self.tr(ttk.Button(top, command=self.delete_image), "del_image")
+        self.img_delete_btn.pack(side="right")
+        self.img_print_btn = self.tr(ttk.Button(top, command=self.print_image, style="Accent.TButton"), "print")
+        self.img_print_btn.pack(side="right", padx=6)
+        self.action_buttons += [self.img_delete_btn, self.img_print_btn]
+
+        # The scrollable grid of thumbnails
+        self.images_grid = self._vscroll(tab)
+        self.refresh_images()
+
+    def _load_thumb(self, path):
+        """A Tk image for the grid, or None when we can't preview this file."""
+        display = core.make_thumbnail(path)        # a PNG/GIF path, or None
+        if display is None:
+            return None
+        try:
+            img = tk.PhotoImage(file=str(display))
+        except tk.TclError:
+            return None
+        # A native PNG/GIF can be large, so shrink it to about 150 px
+        biggest = max(img.width(), img.height())
+        factor = max(1, (biggest + 149) // 150)
+        if factor > 1:
+            img = img.subsample(factor, factor)
+        return img
+
+    def refresh_images(self):
+        """Rebuild the thumbnail grid from the library on disk."""
+        for child in self.images_grid.winfo_children():
+            child.destroy()
+        self.thumb_refs.clear()
+        self.image_cells.clear()
+        pictures = core.list_images()
+        self.image_count_var.set(self.t("img_count").format(n=len(pictures)))
+        if self.selected_image not in pictures:
+            self.selected_image = None
+        if not pictures:
+            ttk.Label(self.images_grid, text=self.t("no_images"), style="Dim.TLabel").grid(
+                row=0, column=0, padx=8, pady=20, sticky="w")
+            self._update_image_buttons()
+            return
+        for index, path in enumerate(pictures):
+            self._add_cell(path, index)
+        self._update_image_buttons()
+
+    def _add_cell(self, path, index):
+        """One picture in the grid: thumbnail (or placeholder) + short name."""
+        # A 2-px frame that turns amber when the picture is selected
+        cell = tk.Frame(self.images_grid, bg=BG, padx=2, pady=2)
+        cell.grid(row=index // self.COLS, column=index % self.COLS, padx=6, pady=6, sticky="n")
+        inner = tk.Frame(cell, bg=PANEL, padx=6, pady=6)
+        inner.pack()
+        thumb = self._load_thumb(path)
+        if thumb is not None:
+            self.thumb_refs.append(thumb)           # or Tk throws the image away
+            picture = tk.Label(inner, image=thumb, bg=PANEL)
+        else:
+            picture = tk.Label(inner, text=self.t("no_preview"), bg=PANEL, fg=DIM,
+                               width=16, height=6, font=FONT_SMALL)
+        picture.pack()
+        name = path.name if len(path.name) <= 22 else path.name[:19] + "..."
+        caption = tk.Label(inner, text=name, bg=PANEL, fg=FG, font=FONT_SMALL)
+        caption.pack(pady=(4, 0))
+        # Clicking anywhere in the cell selects the picture
+        for widget in (cell, inner, picture, caption):
+            widget.bind("<Button-1>", lambda e, p=path: self.select_image(p))
+        self.image_cells[path] = cell
+        if path == self.selected_image:
+            cell.configure(bg=ACCENT)
+
+    def select_image(self, path):
+        self.selected_image = path
+        for other, cell in self.image_cells.items():
+            cell.configure(bg=ACCENT if other == path else BG)
+        self._update_image_buttons()
+
+    def _update_image_buttons(self):
+        state = ["!disabled"] if self.selected_image else ["disabled"]
+        if not self.busy:
+            self.img_print_btn.state(state)
+            self.img_delete_btn.state(state)
+
+    def add_image(self):
+        paths = filedialog.askopenfilenames(
+            title=self.t("add_image"),
+            filetypes=[("Images", "*.png *.gif *.jpg *.jpeg *.bmp *.webp *.tif *.tiff"),
+                       ("All files", "*")])
+        added = None
+        for path in paths:
+            try:
+                added = core.add_image(path)
+            except (ValueError, OSError) as err:
+                self.log(str(err), "bad")
+        if added is not None:
+            self.log(self.t("added_image").format(name=added.name), "good")
+            self.selected_image = added
+            self.refresh_images()
+
+    def print_image(self):
+        name = self.get_queue()
+        if not name:
+            return
+        if not self.selected_image:
+            self.log(self.t("pick_image"), "bad")
+            return
+        path = self.selected_image
+        self.run_job(self.t("print"), lambda: core.print_file(name, path, {}),
+                     lambda r: self.report(self.t("print"), r))
+
+    def delete_image(self):
+        if not self.selected_image:
+            self.log(self.t("pick_image"), "bad")
+            return
+        from tkinter import messagebox
+        if not messagebox.askyesno("Thermagull", self.t("confirm_del_image")):
+            return
+        try:
+            core.delete_image(self.selected_image)
+        except (ValueError, OSError) as err:
+            self.log(str(err), "bad")
+            return
+        self.selected_image = None
+        self.refresh_images()
 
     # -------------------------------------------------------------- close
     def on_close(self):

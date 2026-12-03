@@ -86,6 +86,10 @@ Example: `lp -d Thermagull -o CutMode=Job -o DitherMode=Threshold receipt.txt`
   follow a new IP) and the WebConfig password. This uses Epson's WebConfig API
   (`/webconfig/set_*.cgi`, or `/PrinterConfigurationPage/` on older firmware).
   The API has no restart command, so restart the printer with its power switch.
+- **Images**: a kept library of pictures. Add images (they are copied into a data
+  folder and stay between runs), print any of them, or delete them. PNG/GIF get a
+  thumbnail on their own; other formats get one too if ImageMagick (`convert`) is
+  installed, otherwise a placeholder. Printing works for every format either way.
 
 About the VGA port on the TM-T88V-i: Epson's technical reference for TM-i firmware 4.x lists
 the analog RGB (VGA) port as "currently not available". It was only used by Epson's own
