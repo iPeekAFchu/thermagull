@@ -125,6 +125,8 @@ def image_to_escpos(img, cut=True):
 # The app
 # ---------------------------------------------------------------------------
 class ThermagullWin:
+    MAX_WIDTH = 1000                # content never gets wider than this (pixels)
+
     def __init__(self, root):
         self.root = root
         self.config = load_config()
@@ -140,6 +142,7 @@ class ThermagullWin:
                 ctk.set_appearance_mode("dark")
             except Exception:
                 pass
+        self._pick_font()
         self._style()
 
         self.ip_var = tk.StringVar(value=self.config.get("ip", ""))
@@ -149,10 +152,38 @@ class ThermagullWin:
         self._build_header()
         self._build_tabs()
         self._build_log()
+        self._pad = 12
+        root.bind("<Configure>", self._fit_width)
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         root.after(100, self._poll_jobs)
 
     # ---------------------------------------------------------------- look
+    def _pick_font(self):
+        """Use DejaVu Sans Mono like the Linux app, or Consolas where it is missing.
+
+        Windows does not ship DejaVu, and Tk then falls back to a proportional
+        font. The shared RoundedButton reads tg.FONT when a button is made, so
+        the choice is written back to that module too.
+        """
+        global FONT, FONT_SMALL
+        import tkinter.font as tkfont
+        families = set(tkfont.families(self.root))
+        for family in ("DejaVu Sans Mono", "Consolas", "Cascadia Mono", "Courier New"):
+            if family in families:
+                break
+        FONT, FONT_SMALL = (family, 10), (family, 9)
+        tg.FONT, tg.FONT_SMALL = FONT, FONT_SMALL
+
+    def _fit_width(self, event=None):
+        """Keep the content at most MAX_WIDTH wide, centred in a big window."""
+        if event is not None and event.widget is not self.root:
+            return
+        pad = max(12, (self.root.winfo_width() - self.MAX_WIDTH) // 2)
+        if pad != self._pad:
+            self._pad = pad
+            self.nb.pack_configure(padx=pad)
+            self.log_frame.pack_configure(padx=pad - 12)
+
     def _style(self):
         style = ttk.Style(self.root)
         try:
@@ -244,7 +275,7 @@ class ThermagullWin:
         tk.Frame(self.root, background=GOLD, height=1).pack(fill="x")
 
     def _build_tabs(self):
-        nb = ttk.Notebook(self.root)
+        nb = self.nb = ttk.Notebook(self.root)
         nb.pack(fill="both", expand=True, padx=12, pady=8)
         self.text_tab = ttk.Frame(nb, padding=10)
         self.image_tab = ttk.Frame(nb, padding=10)
@@ -263,7 +294,7 @@ class ThermagullWin:
         self._build_status_tab(self.status_tab)
 
     def _build_log(self):
-        frame = ttk.Frame(self.root, padding=(12, 0, 12, 10))
+        frame = self.log_frame = ttk.Frame(self.root, padding=(12, 0, 12, 10))
         frame.pack(fill="x")
         ttk.Label(frame, text="Log", style="Dim.TLabel").pack(anchor="w")
         self.log_box = tk.Text(frame, height=5, bg=PANEL, fg=FG, relief="flat", font=FONT_SMALL,
