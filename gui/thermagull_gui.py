@@ -101,7 +101,8 @@ STRINGS = {
         "mtg_use_preset": "Use", "mtg_custom": "(custom)",
         "mtg_name": "Name", "mtg_type": "Type line", "mtg_pt": "Power/Toughness",
         "mtg_color": "Color", "mtg_text": "Rules text (symbols like {T} {G} {2})",
-        "mtg_art": "Picture (optional):", "mtg_copies": "Copies:", "mtg_cut": "Cut between cards",
+        "mtg_art": "Picture (optional):", "mtg_from_images": "From Images:",
+        "mtg_copies": "Copies:", "mtg_cut": "Cut between cards",
         "mtg_preview": "Preview", "mtg_save": "Save PNG...", "mtg_symbols": "Symbols...",
         "mtg_command": "Command (run it yourself in a terminal):",
         "mtg_need_name": "Give the token a name first",
@@ -175,7 +176,8 @@ STRINGS = {
         "mtg_use_preset": "Brug", "mtg_custom": "(egen)",
         "mtg_name": "Navn", "mtg_type": "Typelinje", "mtg_pt": "Styrke/Udholdenhed",
         "mtg_color": "Farve", "mtg_text": "Regeltekst (symboler som {T} {G} {2})",
-        "mtg_art": "Billede (valgfrit):", "mtg_copies": "Antal:", "mtg_cut": "Klip mellem kort",
+        "mtg_art": "Billede (valgfrit):", "mtg_from_images": "Fra Billeder:",
+        "mtg_copies": "Antal:", "mtg_cut": "Klip mellem kort",
         "mtg_preview": "Forhåndsvis", "mtg_save": "Gem PNG...", "mtg_symbols": "Symboler...",
         "mtg_command": "Kommando (kør den selv i en terminal):",
         "mtg_need_name": "Giv tokenet et navn først",
@@ -273,6 +275,7 @@ class ThermagullApp:
         self.mtg_pt_var = tk.StringVar()
         self.mtg_color_var = tk.StringVar(value="White")
         self.mtg_art_var = tk.StringVar()
+        self.mtg_lib_var = tk.StringVar()           # a picture chosen from the Images library
         self.mtg_copies_var = tk.StringVar(value="1")
         self.mtg_cut_var = tk.BooleanVar(value=True)
         self.mtg_cmd_var = tk.StringVar()
@@ -1325,12 +1328,24 @@ class ThermagullApp:
                                 highlightcolor=ACCENT, font=FONT_SMALL, wrap="word")
         self.mtg_text.grid(row=5, column=0, columnspan=2, sticky="we")
 
-        # Picture (optional)
+        # Picture (optional): either browse for a file, or pick one from the
+        # Images library (the same kept folder as the Images tab).
         art_row = ttk.Frame(form)
         art_row.grid(row=6, column=0, columnspan=2, sticky="we", pady=(8, 2))
-        self.tr(ttk.Label(art_row), "mtg_art").pack(side="left")
-        ttk.Entry(art_row, textvariable=self.mtg_art_var, width=18).pack(side="left", padx=6)
-        ttk.Button(art_row, text="...", width=3, command=self.mtg_choose_art).pack(side="left")
+        line1 = ttk.Frame(art_row)
+        line1.pack(fill="x")
+        self.tr(ttk.Label(line1), "mtg_art").pack(side="left")
+        ttk.Entry(line1, textvariable=self.mtg_art_var, width=16).pack(side="left", padx=6)
+        ttk.Button(line1, text="...", width=3, command=self.mtg_choose_art).pack(side="left")
+        line2 = ttk.Frame(art_row)
+        line2.pack(fill="x", pady=(3, 0))
+        self.tr(ttk.Label(line2), "mtg_from_images").pack(side="left")
+        # postcommand refreshes the list every time it drops down, so pictures
+        # added on the Images tab show up here without reopening the app.
+        self.mtg_lib_combo = ttk.Combobox(line2, textvariable=self.mtg_lib_var, state="readonly",
+                                          width=20, values=[], postcommand=self._mtg_refresh_library)
+        self.mtg_lib_combo.pack(side="left", padx=6)
+        self.mtg_lib_combo.bind("<<ComboboxSelected>>", lambda e: self._mtg_pick_library())
 
         # Copies + cut
         opt_row = ttk.Frame(form)
@@ -1407,6 +1422,7 @@ class ThermagullApp:
         self.mtg_text.delete("1.0", "end")
         self.mtg_text.insert("1.0", text)
         self.mtg_art_var.set("")
+        self.mtg_lib_var.set("")
         self._mtg_update_command()
         self.mtg_preview()
 
@@ -1417,6 +1433,20 @@ class ThermagullApp:
                        ("All files", "*")])
         if path:
             self.mtg_art_var.set(path)
+            self.mtg_lib_var.set("")            # a browsed file overrides the library pick
+
+    def _mtg_refresh_library(self):
+        """Fill the dropdown with the kept Images-tab pictures (name -> path)."""
+        self._mtg_art_map = {p.name: p for p in core.list_images()}
+        self.mtg_lib_combo.configure(values=list(self._mtg_art_map))
+
+    def _mtg_pick_library(self):
+        """Use the picture chosen in the Images-library dropdown as the card art."""
+        name = self.mtg_lib_var.get()
+        path = getattr(self, "_mtg_art_map", {}).get(name)
+        if path:
+            self.mtg_art_var.set(str(path))
+            self.mtg_preview()
 
     def _mtg_show_card(self, png_path):
         """Load a rendered card PNG into the preview label, shrunk to fit."""
