@@ -123,7 +123,7 @@ STRINGS = {
         "mtg_copies": "Copies:", "mtg_cut": "Cut between cards",
         "mtg_preview": "Preview", "mtg_save": "Save PNG...", "mtg_symbols": "Symbols...",
         "mtg_browse": "Browse...", "mtg_copy": "Copy",
-        "mtg_menu_label": "Ready-made tokens (click one):",
+        "mtg_menu_label": "Ready-made tokens (click one):", "mtg_insert": "Symbols:",
         "mtg_set_default": "Set as this token's default", "mtg_clear_default": "Clear default",
         "mtg_default_set": "Default picture set for {name}",
         "mtg_default_cleared": "Default picture removed for {name}",
@@ -209,7 +209,7 @@ STRINGS = {
         "mtg_copies": "Antal:", "mtg_cut": "Klip mellem kort",
         "mtg_preview": "Forhåndsvis", "mtg_save": "Gem PNG...", "mtg_symbols": "Symboler...",
         "mtg_browse": "Gennemse...", "mtg_copy": "Kopiér",
-        "mtg_menu_label": "Færdige tokens (klik på én):",
+        "mtg_menu_label": "Færdige tokens (klik på én):", "mtg_insert": "Symboler:",
         "mtg_set_default": "Sæt som denne tokens standard", "mtg_clear_default": "Fjern standard",
         "mtg_default_set": "Standardbillede sat for {name}",
         "mtg_default_cleared": "Standardbillede fjernet for {name}",
@@ -1658,9 +1658,22 @@ class ThermagullApp:
                                 highlightcolor=ACCENT, font=FONT_SMALL, wrap="word", padx=6, pady=6)
         self.mtg_text.grid(row=3, column=1, sticky="we", pady=(8, 2))
 
+        # Clickable symbol picker: click one to drop its {code} into the rules
+        # text at the cursor. The "Symbols..." button still lists all of them.
+        self.tr(ttk.Label(details, anchor="e", width=13), "mtg_insert").grid(
+            row=4, column=0, sticky="ne", pady=(4, 2), padx=(0, 8))
+        palette = ttk.Frame(details)
+        palette.grid(row=4, column=1, sticky="we", pady=(4, 2))
+        picker = ["{T}", "{Q}", "{W}", "{U}", "{B}", "{R}", "{G}", "{C}",
+                  "{X}", "{0}", "{1}", "{2}", "{3}", "{4}", "{5}", "{6}"]
+        for i, code in enumerate(picker):
+            RoundedButton(palette, text=code, style="Token.TButton",
+                          command=lambda c=code: self._mtg_insert_symbol(c)).grid(
+                row=i // 8, column=i % 8, padx=2, pady=2, sticky="we")
+
         # Picture (optional): browse for a file, or pick one from the Images library
         art = self.tr(ttk.LabelFrame(details, style="Panel.TLabelframe", padding=8), "mtg_art")
-        art.grid(row=4, column=0, columnspan=2, sticky="we", pady=(12, 0))
+        art.grid(row=5, column=0, columnspan=2, sticky="we", pady=(12, 0))
         art.columnconfigure(1, weight=1)
         self.tr(ttk.Label(art, width=13, anchor="e"), "mtg_file").grid(row=0, column=0, sticky="e", padx=(0, 8))
         self._entry(art, textvariable=self.mtg_art_var).grid(row=0, column=1, sticky="we")
@@ -1902,6 +1915,12 @@ class ThermagullApp:
             return
         core.mtg_clear_default_art(key)
         self.log(self.t("mtg_default_cleared").format(name=key), "good")
+
+    def _mtg_insert_symbol(self, code):
+        """Drop a {symbol} into the rules text at the cursor, from the picker."""
+        self.mtg_text.insert("insert", code)
+        self.mtg_text.focus_set()
+        self._mtg_update_command()
 
     def mtg_show_symbols(self):
         """Pop up the list of mana symbols usable in the rules text."""
