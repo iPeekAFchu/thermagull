@@ -23,6 +23,7 @@ import queue
 import sys
 import threading
 import tkinter as tk
+import tkinter.font as tkfont
 from pathlib import Path
 from tkinter import filedialog, ttk
 
@@ -235,6 +236,110 @@ FONT = ("DejaVu Sans Mono", 10)     # keeps the terminal look; Tk substitutes if
 FONT_SMALL = ("DejaVu Sans Mono", 9)
 FONT_TITLE = ("DejaVu Sans Mono", 16, "bold")
 FONT_TAG = ("DejaVu Sans Mono", 9)
+
+# ---------------------------------------------------------------------------
+# A rounded button. Tkinter's ttk buttons are flat rectangles, so this draws a
+# rounded pill on a Canvas instead. It mimics the little bit of the ttk.Button
+# API the rest of this file uses - configure(text=/style=/command=), state(),
+# pack(), grid() - so it is a drop-in replacement.
+# ---------------------------------------------------------------------------
+BTN_STYLES = {
+    # style name        fill     text        hover       font small?  bold   pad
+    "TButton":        (PANEL,  FG,       HOVER,     False, False, (12, 6)),
+    "Accent.TButton": (ACCENT, HEADER_BG, ACCENT_HI, False, True,  (14, 7)),
+    "Token.TButton":  (PANEL,  FG,       HOVER,     True,  False, (10, 5)),
+    "TokenOn.TButton": (ACCENT, HEADER_BG, ACCENT_HI, True,  True,  (10, 5)),
+}
+
+
+class RoundedButton(tk.Canvas):
+    def __init__(self, parent, text="", command=None, style="TButton",
+                 width=None, bg=BG, **kwargs):
+        super().__init__(parent, highlightthickness=0, bd=0, bg=bg, takefocus=1)
+        self._text = text
+        self._command = command
+        self._min_chars = width            # ttk width is in characters
+        self._disabled = False
+        self._hover = False
+        self._set_style(style)
+        self.bind("<Configure>", lambda e: self._draw())
+        self.bind("<Enter>", self._on_enter)
+        self.bind("<Leave>", self._on_leave)
+        self.bind("<Button-1>", self._on_click)
+        self.bind("<space>", self._on_click)
+        self.bind("<Return>", self._on_click)
+        self._measure()
+
+    # --- ttk-like API ------------------------------------------------------
+    def configure(self, cnf=None, **kw):
+        if "text" in kw:
+            self._text = kw.pop("text")
+        if "command" in kw:
+            self._command = kw.pop("command")
+        if "style" in kw:
+            self._set_style(kw.pop("style"))
+        if cnf or kw:
+            super().configure(cnf or {}, **kw)
+        self._measure()
+        return self
+    config = configure
+
+    def state(self, spec=None):
+        for item in (spec or []):
+            if item == "disabled":
+                self._disabled = True
+            elif item == "!disabled":
+                self._disabled = False
+        self._draw()
+        return ("disabled",) if self._disabled else ()
+
+    # --- internals ---------------------------------------------------------
+    def _set_style(self, style):
+        fill, fg, hover, small, bold, pad = BTN_STYLES.get(style, BTN_STYLES["TButton"])
+        self._fill, self._fg, self._hover_fill, self._pad = fill, fg, hover, pad
+        family = (FONT_SMALL if small else FONT)[0]
+        size = (FONT_SMALL if small else FONT)[1]
+        self._font = tkfont.Font(family=family, size=size, weight="bold" if bold else "normal")
+
+    def _measure(self):
+        text_w = self._font.measure(self._text)
+        if self._min_chars:
+            text_w = max(text_w, self._font.measure("0") * self._min_chars)
+        width = text_w + 2 * self._pad[0]
+        height = self._font.metrics("linespace") + 2 * self._pad[1]
+        super().configure(width=width, height=height)
+        self._draw()
+
+    def _round_rect(self, x1, y1, x2, y2, r, **kw):
+        r = min(r, (x2 - x1) / 2, (y2 - y1) / 2)
+        points = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
+                  x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
+        return self.create_polygon(points, smooth=True, **kw)
+
+    def _draw(self):
+        self.delete("all")
+        w = self.winfo_width() or self.winfo_reqwidth()
+        h = self.winfo_height() or self.winfo_reqheight()
+        if self._disabled:
+            fill, fg = PANEL, DIM
+        else:
+            fill, fg = (self._hover_fill if self._hover else self._fill), self._fg
+        self._round_rect(1, 1, w - 1, h - 1, 9, fill=fill, outline=fill)
+        self.create_text(w / 2, h / 2 + 1, text=self._text, fill=fg, font=self._font)
+
+    def _on_enter(self, _):
+        if not self._disabled:
+            self._hover = True
+            self._draw()
+
+    def _on_leave(self, _):
+        self._hover = False
+        self._draw()
+
+    def _on_click(self, _):
+        if not self._disabled and self._command:
+            self._command()
+
 
 CONFIG_FILE = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "thermagull" / "gui.json"
 
@@ -461,7 +566,7 @@ class ThermagullApp:
         self._mana_pips(names).pack(anchor="w", pady=(3, 0))    # W/U/B/R/G mana dots
 
         # Right: language toggle and the queue name
-        self.lang_button = ttk.Button(top, command=self.toggle_language, width=8)
+        self.lang_button = RoundedButton(top, command=self.toggle_language, width=8, bg=HEADER_BG)
         self.lang_button.pack(side="right")
         entry = ttk.Entry(top, textvariable=self.queue_var, width=14)
         entry.pack(side="right", padx=(4, 12))
@@ -510,7 +615,7 @@ class ThermagullApp:
             label = ttk.Label(box, textvariable=self.status_vars[key])
             label.grid(row=row, column=1, sticky="w")
             self.status_labels[key] = label
-        self.tr(ttk.Button(box, command=self.refresh), "refresh").grid(
+        self.tr(RoundedButton(box, command=self.refresh), "refresh").grid(
             row=0, column=2, rowspan=2, sticky="e", padx=8)
         box.columnconfigure(1, weight=1)
 
@@ -527,7 +632,7 @@ class ThermagullApp:
                                     ("repair", self.do_repair, "TButton"),
                                     ("test", self.do_test, "TButton"),
                                     ("remove", self.do_remove, "TButton")):
-            button = self.tr(ttk.Button(buttons, command=command, style=style), key)
+            button = self.tr(RoundedButton(buttons, command=command, style=style), key)
             button.pack(side="left", padx=(0, 6))
             self.action_buttons.append(button)
 
@@ -535,7 +640,7 @@ class ThermagullApp:
         box = self.tr(ttk.LabelFrame(tab, style="Panel.TLabelframe", padding=8), "defaults")
         box.pack(fill="x")
         self._option_row(box, self.default_vars, 0)
-        button = self.tr(ttk.Button(box, command=self.do_save_defaults, style="Accent.TButton"), "save")
+        button = self.tr(RoundedButton(box, command=self.do_save_defaults, style="Accent.TButton"), "save")
         button.grid(row=2, column=0, sticky="w", padx=4, pady=(4, 0))
         self.action_buttons.append(button)
 
@@ -546,7 +651,7 @@ class ThermagullApp:
         self.tr(ttk.Label(head), "file").grid(row=0, column=0, sticky="w")
         ttk.Label(head, textvariable=self.file_var, style="Dim.TLabel").grid(
             row=0, column=1, columnspan=2, sticky="w", padx=6)
-        self.tr(ttk.Button(head, command=self.choose_file), "choose").grid(row=0, column=3, sticky="e")
+        self.tr(RoundedButton(head, command=self.choose_file), "choose").grid(row=0, column=3, sticky="e")
         head.columnconfigure(2, weight=1)
 
         box = self.tr(ttk.LabelFrame(tab, style="Panel.TLabelframe", padding=8), "job_opts")
@@ -556,7 +661,7 @@ class ThermagullApp:
         row.grid(row=2, column=0, columnspan=4, sticky="w", padx=4)
         for key, command, style in (("make_preview", self.do_preview, "Accent.TButton"),
                                     ("print", self.do_print, "TButton")):
-            button = self.tr(ttk.Button(row, command=command, style=style), key)
+            button = self.tr(RoundedButton(row, command=command, style=style), key)
             button.pack(side="left", padx=(0, 6))
             self.action_buttons.append(button)
         ttk.Label(row, textvariable=self.info_var, style="Dim.TLabel").pack(side="left", padx=10)
@@ -601,10 +706,10 @@ class ThermagullApp:
         entry = ttk.Entry(row, textvariable=self.wc_pass_var, width=14, show="*")
         entry.pack(side="left", padx=(4, 12))
         entry.bind("<Return>", lambda e: self.do_login())
-        self.login_button = self.tr(ttk.Button(row, command=self.do_login, style="Accent.TButton"), "login")
+        self.login_button = self.tr(RoundedButton(row, command=self.do_login, style="Accent.TButton"), "login")
         self.login_button.pack(side="left")
         self.action_buttons.append(self.login_button)
-        self.tr(ttk.Button(row, command=self.do_logout), "logout").pack(side="left", padx=6)
+        self.tr(RoundedButton(row, command=self.do_logout), "logout").pack(side="left", padx=6)
         self.login_label = ttk.Label(row, textvariable=self.login_var, style="Dim.TLabel")
         self.login_label.pack(side="left", padx=10)
         self.tr(ttk.Label(tab, style="Dim.TLabel"), "info_hint").pack(anchor="w", pady=(4, 6))
@@ -621,7 +726,7 @@ class ThermagullApp:
     def _build_status_page(self, page):
         row = ttk.Frame(page)
         row.pack(fill="x")
-        self.tr(ttk.Button(row, command=self.check_status, style="Accent.TButton"), "check_now").pack(side="left")
+        self.tr(RoundedButton(row, command=self.check_status, style="Accent.TButton"), "check_now").pack(side="left")
         self.tr(ttk.Checkbutton(row, variable=self.auto_var, command=self._auto_toggled), "auto_refresh").pack(
             side="left", padx=12)
         self.tr(ttk.Label(row), "device_id").pack(side="left")
@@ -632,7 +737,7 @@ class ThermagullApp:
         self.flags_frame.pack(fill="x", pady=(8, 0))
 
     def _build_info_page(self, page):
-        button = self.tr(ttk.Button(page, command=self.load_info, style="Accent.TButton"), "load_info")
+        button = self.tr(RoundedButton(page, command=self.load_info, style="Accent.TButton"), "load_info")
         button.pack(anchor="w")
         self.action_buttons.append(button)
         # A table: section | item | value
@@ -681,7 +786,7 @@ class ThermagullApp:
     def _build_settings_page(self, page):
         top = ttk.Frame(page)
         top.pack(fill="x")
-        button = self.tr(ttk.Button(top, command=self.load_settings, style="Accent.TButton"), "load_settings")
+        button = self.tr(RoundedButton(top, command=self.load_settings, style="Accent.TButton"), "load_settings")
         button.pack(side="left")
         self.action_buttons.append(button)
         self.tr(ttk.Label(top, style="Dim.TLabel"), "no_reboot").pack(side="left", padx=12)
@@ -698,7 +803,7 @@ class ThermagullApp:
         box.pack(fill="x")
         self._setting_row(box, 0, "Administrator")
         self._setting_row(box, 1, "Location")
-        b = self.tr(ttk.Button(box, command=self.save_admin), "save")
+        b = self.tr(RoundedButton(box, command=self.save_admin), "save")
         b.grid(row=2, column=1, sticky="w", pady=(4, 0))
         self.action_buttons.append(b)
 
@@ -708,7 +813,7 @@ class ThermagullApp:
         self._setting_row(box, 0, "TimeZone", [str(h) for h in range(-12, 13)], width=8)
         self._setting_row(box, 1, "UseTimeServer", ["Disable", "Enable"], width=12)
         self._setting_row(box, 2, "TimeServer")
-        b = self.tr(ttk.Button(box, command=self.save_time), "sync_time")
+        b = self.tr(RoundedButton(box, command=self.save_time), "sync_time")
         b.grid(row=3, column=0, columnspan=2, sticky="w", pady=(4, 0))
         self.action_buttons.append(b)
 
@@ -719,7 +824,7 @@ class ThermagullApp:
         ttk.Entry(box, textvariable=self.pw1_var, show="*", width=22).grid(row=0, column=1, sticky="w")
         self.tr(ttk.Label(box, width=24), "repeat_password").grid(row=1, column=0, sticky="w")
         ttk.Entry(box, textvariable=self.pw2_var, show="*", width=22).grid(row=1, column=1, sticky="w")
-        b = self.tr(ttk.Button(box, command=self.save_password), "change_password")
+        b = self.tr(RoundedButton(box, command=self.save_password), "change_password")
         b.grid(row=2, column=1, sticky="w", pady=(4, 0))
         self.action_buttons.append(b)
 
@@ -736,7 +841,7 @@ class ThermagullApp:
             row=len(rows), column=0, columnspan=2, sticky="w", pady=(4, 0))
         warn = self.tr(ttk.Label(box, foreground=ACCENT, wraplength=330), "net_warning")
         warn.grid(row=len(rows) + 1, column=0, columnspan=2, sticky="w", pady=4)
-        b = self.tr(ttk.Button(box, command=self.save_network), "save")
+        b = self.tr(RoundedButton(box, command=self.save_network), "save")
         b.grid(row=len(rows) + 2, column=1, sticky="w")
         self.action_buttons.append(b)
 
@@ -1212,16 +1317,16 @@ class ThermagullApp:
         """A kept library of pictures: add, print and delete them."""
         top = ttk.Frame(tab)
         top.pack(fill="x")
-        button = self.tr(ttk.Button(top, command=self.add_image, style="Accent.TButton"), "add_image")
+        button = self.tr(RoundedButton(top, command=self.add_image, style="Accent.TButton"), "add_image")
         button.pack(side="left")
         self.action_buttons.append(button)
         ttk.Label(top, textvariable=self.image_count_var, style="Dim.TLabel").pack(side="left", padx=12)
         # Print / Rename / Delete act on the selected picture
-        self.img_delete_btn = self.tr(ttk.Button(top, command=self.delete_image), "del_image")
+        self.img_delete_btn = self.tr(RoundedButton(top, command=self.delete_image), "del_image")
         self.img_delete_btn.pack(side="right")
-        self.img_rename_btn = self.tr(ttk.Button(top, command=self.rename_image), "rename")
+        self.img_rename_btn = self.tr(RoundedButton(top, command=self.rename_image), "rename")
         self.img_rename_btn.pack(side="right", padx=6)
-        self.img_print_btn = self.tr(ttk.Button(top, command=self.print_image, style="Accent.TButton"), "print")
+        self.img_print_btn = self.tr(RoundedButton(top, command=self.print_image, style="Accent.TButton"), "print")
         self.img_print_btn.pack(side="right", padx=6)
         self.action_buttons += [self.img_delete_btn, self.img_rename_btn, self.img_print_btn]
 
@@ -1386,12 +1491,12 @@ class ThermagullApp:
         head = ttk.Frame(content)
         head.pack(fill="x")
         self.tr(ttk.Label(head, style="Dim.TLabel"), "mtg_menu_label").pack(side="left")
-        self.tr(ttk.Button(head, command=self.mtg_show_symbols), "mtg_symbols").pack(side="right")
+        self.tr(RoundedButton(head, command=self.mtg_show_symbols), "mtg_symbols").pack(side="right")
         self.mtg_menu = ttk.Frame(content)
         self.mtg_menu.pack(fill="x", pady=(2, 6))
         self.mtg_menu_buttons = {}
         for key in core.mtg_presets():
-            button = ttk.Button(self.mtg_menu, text=key.capitalize(), style="Token.TButton",
+            button = RoundedButton(self.mtg_menu, text=key.capitalize(), style="Token.TButton",
                                 command=lambda k=key: self.mtg_pick_preset(k))
             self.mtg_menu_buttons[key] = button
             self.action_buttons.append(button)
@@ -1443,7 +1548,7 @@ class ThermagullApp:
         art.columnconfigure(1, weight=1)
         self.tr(ttk.Label(art, width=13, anchor="e"), "mtg_file").grid(row=0, column=0, sticky="e", padx=(0, 8))
         ttk.Entry(art, textvariable=self.mtg_art_var).grid(row=0, column=1, sticky="we")
-        self.tr(ttk.Button(art, command=self.mtg_choose_art), "mtg_browse").grid(row=0, column=2, padx=(6, 0))
+        self.tr(RoundedButton(art, command=self.mtg_choose_art), "mtg_browse").grid(row=0, column=2, padx=(6, 0))
         self.tr(ttk.Label(art, width=13, anchor="e"), "mtg_from_images").grid(row=1, column=0, sticky="e", padx=(0, 8), pady=(6, 0))
         # postcommand refreshes the list every time it drops down, so pictures
         # added on the Images tab show up here without reopening the app.
@@ -1455,8 +1560,8 @@ class ThermagullApp:
         # token (so it is used automatically), or clear that default again.
         default_row = ttk.Frame(art)
         default_row.grid(row=2, column=0, columnspan=3, sticky="w", pady=(8, 0))
-        self.tr(ttk.Button(default_row, command=self.mtg_set_default), "mtg_set_default").pack(side="left")
-        self.tr(ttk.Button(default_row, command=self.mtg_clear_default), "mtg_clear_default").pack(
+        self.tr(RoundedButton(default_row, command=self.mtg_set_default), "mtg_set_default").pack(side="left")
+        self.tr(RoundedButton(default_row, command=self.mtg_clear_default), "mtg_clear_default").pack(
             side="left", padx=(6, 0))
 
         # --- right: the live preview in a fixed, card-shaped slot
@@ -1481,7 +1586,7 @@ class ThermagullApp:
         for key, command, style in (("mtg_save", self.mtg_save, "TButton"),
                                     ("print", self.mtg_print, "Accent.TButton"),
                                     ("mtg_preview", self.mtg_preview, "TButton")):
-            button = self.tr(ttk.Button(actions, command=command, style=style), key)
+            button = self.tr(RoundedButton(actions, command=command, style=style), key)
             button.pack(side="right", padx=(6, 0))
             self.action_buttons.append(button)
 
@@ -1493,7 +1598,7 @@ class ThermagullApp:
         cmd_row.pack(fill="x", pady=(2, 0))
         ttk.Entry(cmd_row, textvariable=self.mtg_cmd_var, state="readonly").pack(
             side="left", fill="x", expand=True)
-        self.tr(ttk.Button(cmd_row, command=self.mtg_copy_command), "mtg_copy").pack(side="left", padx=(6, 0))
+        self.tr(RoundedButton(cmd_row, command=self.mtg_copy_command), "mtg_copy").pack(side="left", padx=(6, 0))
 
         # Keep the command line in step with the fields as they change
         for var in (self.mtg_name_var, self.mtg_type_var, self.mtg_pt_var, self.mtg_color_var,

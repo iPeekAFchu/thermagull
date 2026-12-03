@@ -10,20 +10,26 @@
 #   3. writes our own AppRun, which starts the GUI with that Python
 #   4. packs everything with appimagetool -> Thermagull-x86_64.AppImage
 #
-# Downloads are kept in build/cache, so later builds work offline.
-# The folder must allow running programs (a network share often does not):
-# use "./deploy.sh appimage", which copies everything to ~/thermagull first.
+# Downloads are kept in the build cache, so later builds work offline.
+# Source can live on an SMB share; the build folder and the finished AppImage
+# go on the local disk ($HOME/.cache/thermagull/build and
+# $HOME/.local/bin/Thermagull-x86_64.AppImage), because a share usually cannot
+# run programs. Override with BUILD_DIR=... and OUT=... if you want.
 # The finished AppImage does not need Python or Tkinter on the computer.
 
 set -euo pipefail
 umask 022                       # new files: rw-r--r--, new folders: rwxr-xr-x
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BUILD="$HERE/build"
+# The source (HERE) may live on an SMB share that cannot run programs. So the
+# build folder and the finished AppImage go on the LOCAL disk by default; only
+# reading the source happens over the share. Override with BUILD_DIR / OUT.
+BUILD="${BUILD_DIR:-$HOME/.cache/thermagull/build}"
 CACHE="$BUILD/cache"
 APPDIR="$BUILD/AppDir"
 PY_SERIES="python3.12"          # which Python the AppImage bundles
-OUT="$HERE/Thermagull-x86_64.AppImage"
+OUT="${OUT:-$HOME/.local/bin/Thermagull-x86_64.AppImage}"
+mkdir -p "$(dirname "$OUT")"
 
 msg() { if [[ "${LANG:-}" == da* ]]; then echo "== $2"; else echo "== $1"; fi; }
 die() { msg "ERROR: $1" "FEJL: $2" >&2; exit 1; }

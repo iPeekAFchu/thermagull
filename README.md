@@ -104,21 +104,25 @@ About the VGA port on the TM-T88V-i: Epson's technical reference for TM-i firmwa
 the analog RGB (VGA) port as "currently not available". It was only used by Epson's own
 kitchen display products, so Thermagull does not use it.
 
-`deploy.sh appimage` copies the project to `~/thermagull` and builds there,
-because network shares often cannot run programs. If the project is already on
-a local disk, `./build-appimage.sh` works directly.
-
 The UI is in English or Danish (button in the top right corner).
 
-Run it directly (needs `sudo dnf install python3-tkinter`):
+Run it straight from this folder - even on an SMB share - with no copy:
 ```bash
-python3 gui/thermagull_gui.py
+bash deploy.sh gui           # needs: sudo dnf install python3-tkinter python3-pillow
 ```
-Or build an AppImage that brings its own Python and Tk:
+Python only reads the `.py` files, so no exec bit or local copy is needed. This
+is the way to run from the main folder on a network share.
+
+Or build a self-contained AppImage that brings its own Python and Tk:
 ```bash
 bash deploy.sh appimage      # needs internet the first time, do NOT use sudo
-~/thermagull/Thermagull-x86_64.AppImage
+~/.local/bin/Thermagull-x86_64.AppImage
 ```
+The source can stay on the share; only the build folder
+(`~/.cache/thermagull/build`) and the finished AppImage (`~/.local/bin/`) go on
+the local disk, because a share usually cannot run programs. Override the paths
+with `BUILD_DIR=... OUT=... bash deploy.sh appimage`. Pillow is bundled into the
+AppImage for the MTG tokens tab.
 
 ## How it works
 1. CUPS turns the document into an 8-bit grayscale raster at 180 dpi. The page

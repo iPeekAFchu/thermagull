@@ -10,11 +10,13 @@
 #   ./deploy.sh repair           reinstall filter + PPD, keep the queue and its IP
 #   ./deploy.sh status           show the queue, IP, driver files and settings
 #   ./deploy.sh print            print a small test receipt
+#   ./deploy.sh gui              run the GUI straight from this folder (no copy; needs python3-tkinter)
 #   ./deploy.sh selftest         run tests/run_tests.sh (no printer needed)
-#   ./deploy.sh appimage         copy the project to ~/thermagull and build the AppImage there
+#   ./deploy.sh appimage         build a self-contained AppImage (build output goes to the local disk)
 #
 # The queue name is "Thermagull". Use another one with:  QUEUE=Bar ./deploy.sh ...
-# The AppImage build folder is ~/thermagull. Change it with:  BUILD_DIR=~/x ./deploy.sh appimage
+# AppImage build dir defaults to ~/.cache/thermagull/build and the AppImage to
+# ~/.local/bin/. Change them with:  BUILD_DIR=~/x OUT=~/my.AppImage ./deploy.sh appimage
 # Commands that change the system ask for sudo by themselves.
 # install.sh and uninstall.sh do the real installing; this script just calls them.
 
@@ -161,31 +163,29 @@ cmd_print() {
         "" | lp -d "$QUEUE" -t "Thermagull test"
 }
 
-cmd_appimage() {
-    # Network shares often cannot run programs, so copy the project to the
-    # local disk (home folder of whoever runs this) and build from there.
-    [[ $EUID -ne 0 ]] || die "do not run this with sudo" "kør ikke dette med sudo"
-    local dest="${BUILD_DIR:-$HOME/thermagull}"
-    msg "Copying the project to $dest" "Kopierer projektet til $dest"
-    mkdir -p "$dest"
-    # Reuse the downloads from the old name (~/printern), so nothing is fetched again
-    if [[ -d "$HOME/printern/build/cache" && ! -d "$dest/build/cache" ]]; then
-        mkdir -p "$dest/build"
-        mv "$HOME/printern/build/cache" "$dest/build/cache"
-        msg "Moved the downloads from ~/printern (you can delete ~/printern now)" \
-            "Flyttede de hentede filer fra ~/printern (du kan slette ~/printern nu)"
+cmd_gui() {
+    # Run the GUI straight from this folder - even on an SMB share, because
+    # Python only READS the .py files (no exec bit or copy needed). This is the
+    # way to run without copying anything to the local disk.
+    command -v python3 >/dev/null || die "python3 is missing" "python3 mangler"
+    if ! python3 -c "import tkinter" >/dev/null 2>&1; then
+        die "Tkinter is missing. Install it with: sudo dnf install python3-tkinter" \
+            "Tkinter mangler. Installer med: sudo dnf install python3-tkinter"
     fi
-    # Only what the build needs. build/ in $dest is kept, so downloads are reused.
-    local item
-    for item in filter ppd gui tools packaging tests install.sh uninstall.sh \
-                deploy.sh build-appimage.sh README.md; do
-        rm -rf "${dest:?}/$item"
-        cp -r "$HERE/$item" "$dest/$item"
-    done
-    rm -rf "$dest/gui/__pycache__" "$dest/tools/__pycache__" "$dest/tests/out"
-    bash "$dest/build-appimage.sh"
-    msg "Start it with: $dest/Thermagull-x86_64.AppImage" \
-        "Start den med: $dest/Thermagull-x86_64.AppImage"
+    if ! python3 -c "import PIL" >/dev/null 2>&1; then
+        msg "Note: Pillow is missing, so the MTG tokens tab is off (sudo dnf install python3-pillow)" \
+            "Bemærk: Pillow mangler, så MTG-fanen er slået fra (sudo dnf install python3-pillow)"
+    fi
+    exec python3 "$HERE/gui/thermagull_gui.py"
+}
+
+cmd_appimage() {
+    # Build a self-contained AppImage. The source can stay here (even on an SMB
+    # share); build-appimage.sh puts the build folder and the finished AppImage
+    # on the local disk, because a share usually cannot run programs. Nothing of
+    # the project is copied - only the build output lands locally.
+    [[ $EUID -ne 0 ]] || die "do not run this with sudo" "kør ikke dette med sudo"
+    bash "$HERE/build-appimage.sh"
 }
 
 cmd_selftest() {
@@ -194,7 +194,7 @@ cmd_selftest() {
 
 menu() {
     echo "Thermagull - $(msg 'queue' 'kø'): $QUEUE"
-    local items=(install remove ip options repair status print selftest appimage quit)
+    local items=(install remove ip options repair status print gui selftest appimage quit)
     local choice
     select choice in "${items[@]}"; do
         case "$choice" in
@@ -215,6 +215,7 @@ run() {
         repair)   cmd_repair ;;
         status)   cmd_status ;;
         print)    cmd_print ;;
+        gui|start) cmd_gui ;;
         selftest) cmd_selftest ;;
         appimage) cmd_appimage ;;
         -h|--help|help) sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//' ;;
