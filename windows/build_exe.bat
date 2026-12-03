@@ -17,7 +17,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-pyinstaller --onefile --windowed --name Thermagull-win ^
+pyinstaller --clean --onefile --windowed --name Thermagull-win ^
     --add-data "..\gui;gui" ^
     --add-data "..\tools;tools" ^
     --add-data "..\packaging;packaging" ^

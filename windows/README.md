@@ -10,16 +10,24 @@ preview) are not here, because they don't exist on Windows.
 
 ## What it does
 
-- **Text** - print a note (center / bold / big, auto-cut)
-- **Image** - print a picture at full 80 mm width (scaled and dithered)
-- **QR** - print a QR receipt (link, text, or Wi-Fi join code)
-- **MTG tokens** - design and print Magic: The Gathering tokens (same generator
-  as the Linux app: presets, custom fields, the clickable symbol picker, a live
-  preview, and save-as-PNG)
-- **Status** - live printer status (paper, cover, errors) over ePOS
+It is the Linux app with the CUPS-only parts swapped out, so most of it is the
+very same code:
 
-Type the **Printer IP** (and, for status, the **Device ID** - usually `local`)
-in the bar at the top. Both are remembered between runs.
+- **Text** - print a note (center / bold / big, auto-cut)
+- **Images** - the kept picture library: add, rename, delete, and print at full
+  80 mm width
+- **QR** - print a QR receipt (link, text, or Wi-Fi join code)
+- **MTG tokens** - the full token designer: the click menu of ready-made tokens,
+  your own fields, the symbol picker, pictures from the library, a default
+  picture per token, live preview, save-as-PNG
+- **Printer** - live status (paper, cover, errors), the info tables, and the
+  printer settings (name, time, network, password) after logging in
+- English / Danish with the button in the top right corner
+
+Type the **Printer IP** in the header. It is remembered between runs.
+
+Not here, because they need CUPS: installing the printer as a system printer,
+and the CUPS preview of arbitrary files.
 
 ## Run it from source (quick test)
 
