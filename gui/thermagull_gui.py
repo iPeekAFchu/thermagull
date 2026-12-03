@@ -267,7 +267,8 @@ class ThermagullApp:
         self.file_path = None
 
         root.configure(bg=BG)
-        root.geometry("1040x760")
+        # Start at a size where the whole MTG tab fits; remember any resize.
+        root.geometry(self.config.get("geometry", "1280x1010"))
         root.minsize(820, 560)
         self._style()
         self._set_icon()
@@ -1688,7 +1689,9 @@ class ThermagullApp:
         save_config({"lang": self.lang, "queue": self.queue_var.get().strip(),
                      "ip": self.ip_var.get().strip(),
                      "wc_user": self.wc_user_var.get().strip(),      # password is never saved
-                     "device_id": self.devid_var.get().strip()})
+                     "device_id": self.devid_var.get().strip(),
+                     # Remember the window size so it opens the same next time
+                     "geometry": f"{self.root.winfo_width()}x{self.root.winfo_height()}"})
         self.root.destroy()
 
 
