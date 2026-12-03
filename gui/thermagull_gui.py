@@ -113,7 +113,7 @@ STRINGS = {
         "mtg_default_cleared": "Default picture removed for {name}",
         "mtg_need_preset": "Pick a ready-made token first", "mtg_need_pic": "Choose a picture first",
         "mtg_details": "Token", "mtg_preview_title": "Preview",
-        "mtg_hint": "Pick a ready-made token and press Use, or fill in your own below.",
+        "mtg_hint": "Click a token above, or fill in your own below.",
         "mtg_preview_empty": "Press Preview to see the card",
         "mtg_command": "Command (run it yourself in a terminal):",
         "mtg_need_name": "Give the token a name first",
@@ -199,7 +199,7 @@ STRINGS = {
         "mtg_default_cleared": "Standardbillede fjernet for {name}",
         "mtg_need_preset": "Vælg en færdig token først", "mtg_need_pic": "Vælg et billede først",
         "mtg_details": "Token", "mtg_preview_title": "Forhåndsvisning",
-        "mtg_hint": "Vælg en færdig token og tryk Brug, eller lav din egen nedenfor.",
+        "mtg_hint": "Klik på en token ovenfor, eller lav din egen nedenfor.",
         "mtg_preview_empty": "Tryk Forhåndsvis for at se kortet",
         "mtg_command": "Kommando (kør den selv i en terminal):",
         "mtg_need_name": "Giv tokenet et navn først",
@@ -579,7 +579,7 @@ class ThermagullApp:
         frame = ttk.Frame(self.root, padding=(16, 4, 16, 14))
         frame.pack(fill="x")
         self.tr(ttk.Label(frame, style="Dim.TLabel"), "log").pack(anchor="w", pady=(0, 2))
-        self.log_box = tk.Text(frame, height=7, bg=PANEL, fg=FG, insertbackground=ACCENT,
+        self.log_box = tk.Text(frame, height=5, bg=PANEL, fg=FG, insertbackground=ACCENT,
                                relief="flat", font=FONT_SMALL, wrap="word",
                                highlightthickness=1, highlightbackground=BORDER,
                                highlightcolor=BORDER, padx=8, pady=6)
@@ -1431,7 +1431,7 @@ class ThermagullApp:
         # Rules text: a small multi-line box (symbols are written as {T}, {G}, ...)
         self.tr(ttk.Label(details, anchor="e", width=13), "mtg_text").grid(
             row=3, column=0, sticky="ne", pady=(8, 2), padx=(0, 8))
-        self.mtg_text = tk.Text(details, height=4, width=30, bg=PANEL, fg=FG, insertbackground=ACCENT,
+        self.mtg_text = tk.Text(details, height=3, width=30, bg=PANEL, fg=FG, insertbackground=ACCENT,
                                 relief="flat", highlightthickness=1, highlightbackground=BORDER,
                                 highlightcolor=ACCENT, font=FONT_SMALL, wrap="word", padx=6, pady=6)
         self.mtg_text.grid(row=3, column=1, sticky="we", pady=(8, 2))
@@ -1458,13 +1458,18 @@ class ThermagullApp:
         self.tr(ttk.Button(default_row, command=self.mtg_clear_default), "mtg_clear_default").pack(
             side="left", padx=(6, 0))
 
-        # --- right: the live preview, centred in its own panel
+        # --- right: the live preview in a fixed, card-shaped slot
         preview = self.tr(ttk.LabelFrame(body, style="Panel.TLabelframe", padding=10), "mtg_preview_title")
         preview.grid(row=0, column=1, sticky="n")
-        self.mtg_canvas = tk.Label(preview, bg="#0d1016", fg=DIM, font=FONT_SMALL,
-                                   width=26, height=17, text=self.t("mtg_preview_empty"))
+        # A fixed slot (same 63:88 card shape) keeps the panel tidy whether or
+        # not a card is shown, and stops the placeholder text from being clipped.
+        slot = tk.Frame(preview, bg="#0d1016", width=270, height=378)
+        slot.pack()
+        slot.pack_propagate(False)
+        self.mtg_canvas = tk.Label(slot, bg="#0d1016", fg=DIM, font=FONT_SMALL,
+                                   wraplength=230, justify="center", text=self.t("mtg_preview_empty"))
         self.tr(self.mtg_canvas, "mtg_preview_empty")       # keep placeholder translated
-        self.mtg_canvas.pack()
+        self.mtg_canvas.pack(expand=True)
 
         # --- actions: copies + cut on the left, the three buttons on the right
         actions = ttk.Frame(content)
@@ -1595,11 +1600,12 @@ class ThermagullApp:
             image = tk.PhotoImage(file=str(png_path))
         except tk.TclError:
             return
-        factor = max(1, (max(image.width(), image.height()) + 319) // 320)
+        # Aim for ~360 px tall so the card nearly fills the 378 px preview slot
+        factor = max(1, (max(image.width(), image.height()) + 359) // 360)
         if factor > 1:
             image = image.subsample(factor, factor)
         self.mtg_preview_image = image                  # keep a reference alive
-        self.mtg_canvas.configure(image=image, text="", width=image.width(), height=image.height())
+        self.mtg_canvas.configure(image=image, text="")   # slot has a fixed size
 
     def mtg_preview(self):
         """Render the current token to a temp PNG and show it."""
