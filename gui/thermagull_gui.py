@@ -101,12 +101,13 @@ STRINGS = {
         "renamed": "Renamed to {name}",
         "tab_mtg": "MTG tokens", "mtg_preset": "Ready-made token:",
         "mtg_use_preset": "Use", "mtg_custom": "(custom)",
-        "mtg_name": "Name", "mtg_type": "Type line", "mtg_pt": "Power/Toughness",
-        "mtg_color": "Color", "mtg_text": "Rules text (symbols like {T} {G} {2})",
+        "mtg_name": "Name", "mtg_type": "Type line", "mtg_pt": "Power/Tough.",
+        "mtg_color": "Color", "mtg_text": "Rules text",
         "mtg_art": "Picture (optional)", "mtg_file": "File:", "mtg_from_images": "From Images:",
         "mtg_copies": "Copies:", "mtg_cut": "Cut between cards",
         "mtg_preview": "Preview", "mtg_save": "Save PNG...", "mtg_symbols": "Symbols...",
         "mtg_browse": "Browse...", "mtg_copy": "Copy",
+        "mtg_menu_label": "Ready-made tokens (click one):",
         "mtg_set_default": "Set as this token's default", "mtg_clear_default": "Clear default",
         "mtg_default_set": "Default picture set for {name}",
         "mtg_default_cleared": "Default picture removed for {name}",
@@ -186,12 +187,13 @@ STRINGS = {
         "renamed": "Omdøbt til {name}",
         "tab_mtg": "MTG-tokens", "mtg_preset": "Færdig token:",
         "mtg_use_preset": "Brug", "mtg_custom": "(egen)",
-        "mtg_name": "Navn", "mtg_type": "Typelinje", "mtg_pt": "Styrke/Udholdenhed",
-        "mtg_color": "Farve", "mtg_text": "Regeltekst (symboler som {T} {G} {2})",
+        "mtg_name": "Navn", "mtg_type": "Typelinje", "mtg_pt": "Styrke/Udh.",
+        "mtg_color": "Farve", "mtg_text": "Regeltekst",
         "mtg_art": "Billede (valgfrit)", "mtg_file": "Fil:", "mtg_from_images": "Fra Billeder:",
         "mtg_copies": "Antal:", "mtg_cut": "Klip mellem kort",
         "mtg_preview": "Forhåndsvis", "mtg_save": "Gem PNG...", "mtg_symbols": "Symboler...",
         "mtg_browse": "Gennemse...", "mtg_copy": "Kopiér",
+        "mtg_menu_label": "Færdige tokens (klik på én):",
         "mtg_set_default": "Sæt som denne tokens standard", "mtg_clear_default": "Fjern standard",
         "mtg_default_set": "Standardbillede sat for {name}",
         "mtg_default_cleared": "Standardbillede fjernet for {name}",
@@ -265,8 +267,8 @@ class ThermagullApp:
         self.file_path = None
 
         root.configure(bg=BG)
-        root.geometry("900x640")
-        root.minsize(760, 540)
+        root.geometry("1040x760")
+        root.minsize(820, 560)
         self._style()
         self._set_icon()
 
@@ -354,6 +356,17 @@ class ThermagullApp:
                         padding=(12, 6), relief="flat", borderwidth=0,
                         font=(FONT[0], 10, "bold"))
         style.map("Accent.TButton", background=[("active", ACCENT_HI), ("disabled", PANEL)],
+                  foreground=[("disabled", DIM)])
+
+        # --- the quick token menu: small buttons, with a gold "selected" one
+        style.configure("Token.TButton", background=PANEL, foreground=FG,
+                        padding=(6, 4), relief="flat", borderwidth=0, font=FONT_SMALL)
+        style.map("Token.TButton", background=[("active", HOVER), ("disabled", BG)],
+                  foreground=[("disabled", DIM)])
+        style.configure("TokenOn.TButton", background=ACCENT, foreground=HEADER_BG,
+                        padding=(6, 4), relief="flat", borderwidth=0,
+                        font=(FONT_SMALL[0], 9, "bold"))
+        style.map("TokenOn.TButton", background=[("active", ACCENT_HI), ("disabled", PANEL)],
                   foreground=[("disabled", DIM)])
 
         # --- entries and dropdowns: panel-coloured fields with a thin border
@@ -1364,22 +1377,29 @@ class ThermagullApp:
                       wraplength=640, justify="left").pack(anchor="w", pady=20)
             return
 
-        # --- top: ready-made token picker + a one-line hint + symbols help
-        top = ttk.Frame(tab)
-        top.pack(fill="x")
-        self.tr(ttk.Label(top), "mtg_preset").pack(side="left")
-        self.mtg_preset_combo = ttk.Combobox(top, textvariable=self.mtg_preset_var,
-                                              state="readonly", width=14, values=core.mtg_presets())
-        self.mtg_preset_combo.pack(side="left", padx=6)
-        use_btn = self.tr(ttk.Button(top, command=self.mtg_load_preset, style="Accent.TButton"),
-                          "mtg_use_preset")
-        use_btn.pack(side="left")
-        self.action_buttons.append(use_btn)
-        self.tr(ttk.Button(top, command=self.mtg_show_symbols), "mtg_symbols").pack(side="right")
-        self.tr(ttk.Label(tab, style="Dim.TLabel"), "mtg_hint").pack(anchor="w", pady=(4, 8))
+        # Everything lives in a vertical scroll area, so every control stays
+        # reachable even in a small window (no more hidden buttons).
+        content = self._vscroll(tab)
+
+        # --- top: a quick menu of ready-made tokens (click one), + symbols help
+        head = ttk.Frame(content)
+        head.pack(fill="x")
+        self.tr(ttk.Label(head, style="Dim.TLabel"), "mtg_menu_label").pack(side="left")
+        self.tr(ttk.Button(head, command=self.mtg_show_symbols), "mtg_symbols").pack(side="right")
+        self.mtg_menu = ttk.Frame(content)
+        self.mtg_menu.pack(fill="x", pady=(2, 6))
+        self.mtg_menu_buttons = {}
+        for key in core.mtg_presets():
+            button = ttk.Button(self.mtg_menu, text=key.capitalize(), style="Token.TButton",
+                                command=lambda k=key: self.mtg_pick_preset(k))
+            self.mtg_menu_buttons[key] = button
+            self.action_buttons.append(button)
+        self._tok_cols = 0
+        self.mtg_menu.bind("<Configure>", self._reflow_tokens)
+        self.tr(ttk.Label(content, style="Dim.TLabel"), "mtg_hint").pack(anchor="w", pady=(0, 8))
 
         # --- body: a "Token" panel on the left, a "Preview" panel on the right
-        body = ttk.Frame(tab)
+        body = ttk.Frame(content)
         body.pack(fill="both", expand=True)
         body.columnconfigure(0, weight=1)
         body.rowconfigure(0, weight=1)
@@ -1390,7 +1410,7 @@ class ThermagullApp:
 
         def label(row, key, parent=details):
             # Right-aligned labels in a fixed-width first column line the fields up
-            lbl = self.tr(ttk.Label(parent, width=12, anchor="e"), key)
+            lbl = self.tr(ttk.Label(parent, width=13, anchor="e"), key)
             lbl.grid(row=row, column=0, sticky="e", pady=4, padx=(0, 8))
             return lbl
 
@@ -1409,7 +1429,7 @@ class ThermagullApp:
                      width=11, values=core.mtg_colors()).pack(side="left")
 
         # Rules text: a small multi-line box (symbols are written as {T}, {G}, ...)
-        self.tr(ttk.Label(details, anchor="e", width=12), "mtg_text").grid(
+        self.tr(ttk.Label(details, anchor="e", width=13), "mtg_text").grid(
             row=3, column=0, sticky="ne", pady=(8, 2), padx=(0, 8))
         self.mtg_text = tk.Text(details, height=4, width=30, bg=PANEL, fg=FG, insertbackground=ACCENT,
                                 relief="flat", highlightthickness=1, highlightbackground=BORDER,
@@ -1420,10 +1440,10 @@ class ThermagullApp:
         art = self.tr(ttk.LabelFrame(details, style="Panel.TLabelframe", padding=8), "mtg_art")
         art.grid(row=4, column=0, columnspan=2, sticky="we", pady=(12, 0))
         art.columnconfigure(1, weight=1)
-        self.tr(ttk.Label(art, width=12, anchor="e"), "mtg_file").grid(row=0, column=0, sticky="e", padx=(0, 8))
+        self.tr(ttk.Label(art, width=13, anchor="e"), "mtg_file").grid(row=0, column=0, sticky="e", padx=(0, 8))
         ttk.Entry(art, textvariable=self.mtg_art_var).grid(row=0, column=1, sticky="we")
         self.tr(ttk.Button(art, command=self.mtg_choose_art), "mtg_browse").grid(row=0, column=2, padx=(6, 0))
-        self.tr(ttk.Label(art, width=12, anchor="e"), "mtg_from_images").grid(row=1, column=0, sticky="e", padx=(0, 8), pady=(6, 0))
+        self.tr(ttk.Label(art, width=13, anchor="e"), "mtg_from_images").grid(row=1, column=0, sticky="e", padx=(0, 8), pady=(6, 0))
         # postcommand refreshes the list every time it drops down, so pictures
         # added on the Images tab show up here without reopening the app.
         self.mtg_lib_combo = ttk.Combobox(art, textvariable=self.mtg_lib_var, state="readonly",
@@ -1447,7 +1467,7 @@ class ThermagullApp:
         self.mtg_canvas.pack()
 
         # --- actions: copies + cut on the left, the three buttons on the right
-        actions = ttk.Frame(tab)
+        actions = ttk.Frame(content)
         actions.pack(fill="x", pady=(10, 0))
         self.tr(ttk.Label(actions), "mtg_copies").pack(side="left")
         ttk.Spinbox(actions, from_=1, to=50, width=4, textvariable=self.mtg_copies_var).pack(side="left", padx=6)
@@ -1460,7 +1480,7 @@ class ThermagullApp:
             self.action_buttons.append(button)
 
         # --- the equivalent command, with a Copy button
-        cmd_box = ttk.Frame(tab)
+        cmd_box = ttk.Frame(content)
         cmd_box.pack(fill="x", pady=(10, 0))
         self.tr(ttk.Label(cmd_box, style="Dim.TLabel"), "mtg_command").pack(anchor="w")
         cmd_row = ttk.Frame(cmd_box)
@@ -1501,9 +1521,33 @@ class ThermagullApp:
         except RuntimeError:
             self.mtg_cmd_var.set("")
 
-    def mtg_load_preset(self):
-        """Fill the fields from the chosen ready-made token, then preview it."""
-        key = self.mtg_preset_var.get().strip()
+    def _reflow_tokens(self, event=None):
+        """Lay the token-menu buttons out in as many columns as the width allows."""
+        width = self.mtg_menu.winfo_width()
+        cols = max(1, width // 104)                 # ~104 px per button incl. padding
+        if cols == self._tok_cols:
+            return                                  # nothing changed, skip the churn
+        self._tok_cols = cols
+        for index, key in enumerate(core.mtg_presets()):
+            self.mtg_menu_buttons[key].grid(row=index // cols, column=index % cols,
+                                            sticky="we", padx=2, pady=2)
+        for col in range(cols):
+            self.mtg_menu.columnconfigure(col, weight=1, uniform="tok")
+
+    def _highlight_token(self, key):
+        """Show which ready-made token is loaded by tinting its button gold."""
+        for other, button in self.mtg_menu_buttons.items():
+            button.configure(style="TokenOn.TButton" if other == key else "Token.TButton")
+
+    def mtg_pick_preset(self, key):
+        """A token-menu button was clicked: load it straight away."""
+        self.mtg_preset_var.set(key)
+        self._highlight_token(key)
+        self.mtg_load_preset(key)
+
+    def mtg_load_preset(self, key=None):
+        """Fill the fields from a ready-made token, then preview it."""
+        key = (key or self.mtg_preset_var.get()).strip()
         preset = core.mtg_preset(key) if key else None
         if not preset:
             return
