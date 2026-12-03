@@ -150,6 +150,30 @@ Options: `--title` (big text above), `--caption` (small text below),
 `--size 1-16` (QR dot size), `--ecc L|M|Q|H` (error correction),
 `--dry-run` (build the bytes without printing).
 
+## Fun receipts (tools/)
+
+All of these talk ESC/POS to the printer (via `tools/escpos.py`), standard
+library only. Run them, or bind them to a key.
+
+```bash
+# The Seagull Oracle: a random fortune with an ASCII gull
+tools/oracle.py
+
+# Dice and loot for game night
+tools/dice.py roll 2d6
+tools/dice.py roll 1d20+3
+tools/dice.py loot --count 3
+
+# Print a receipt for every GitHub push (watches your account via the API)
+tools/gitbon.py watch --user iPeekAFchu            # keep watching
+tools/gitbon.py watch --user iPeekAFchu --once     # one check (good for cron)
+```
+
+`gitbon.py` uses your existing `gh` login (or `--token` / `$GITHUB_TOKEN`) so
+it can see private repos too; without a token it prints public pushes. The
+fortunes in `oracle.py` and the loot table in `dice.py` are plain lists you
+can edit.
+
 ## Known limitations
 - PPD drivers are deprecated in CUPS. They still work in CUPS 2.4, but CUPS 3
   will need a Printer Application instead.
@@ -170,7 +194,11 @@ build-appimage.sh           builds Thermagull-x86_64.AppImage
 install.sh / uninstall.sh   setup scripts (used by deploy.sh)
 tests/                      raster generator, ESC/POS decoder, test runner
 tests/samples/              long 80 mm test receipt PDF (+ the script that made it)
+tools/escpos.py             shared ESC/POS helpers for the tools below
 tools/qrbon.py              print a QR receipt (link, WiFi or text)
+tools/oracle.py             the Seagull Oracle (random fortune)
+tools/dice.py               dice roller and loot drop
+tools/gitbon.py             print a receipt on every GitHub push
 LICENSE                     MIT license
 ```
 
