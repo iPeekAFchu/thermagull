@@ -216,6 +216,14 @@ or give `--ip`. Drop a picture named after a token into
 automatically. The presets and colors are plain tables near the top of the
 file, so you can add your own.
 
+## Windows (windows/)
+
+`windows/thermagull_win.py` is a Windows version: a direct-print app (Text,
+Image, QR, MTG tokens, Status) that talks ESC/POS straight to the printer over
+TCP 9100 - no driver, just type the printer's IP. The CUPS driver install and
+the CUPS preview are Linux-only and are not part of it. Build a single `.exe`
+with `windows\build_exe.bat` (PyInstaller); see `windows/README.md`.
+
 ## Known limitations
 - PPD drivers are deprecated in CUPS. They still work in CUPS 2.4, but CUPS 3
   will need a Printer Application instead.
