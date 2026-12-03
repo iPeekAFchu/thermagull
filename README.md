@@ -125,6 +125,27 @@ tests/run_tests.sh
 The tests build synthetic raster files, run them through the filter and decode
 the ESC/POS output again. Pictures of the results go to `tests/out/*.pgm`.
 
+## QR receipts (tools/qrbon.py)
+
+Print a QR receipt straight from the terminal. It talks ESC/POS to the printer
+on port 9100 and uses the printer's built-in QR command, so there is nothing
+extra to install.
+
+```bash
+# A link (printer IP is read from the Thermagull queue):
+tools/qrbon.py url https://github.com/iPeekAFchu/thermagull
+
+# WiFi the guests can scan to join:
+tools/qrbon.py wifi "Seagull-WiFi" "hunter2" --title "Guest WiFi"
+
+# Any message:
+tools/qrbon.py text "The seagull says hi" --ip 192.168.1.106
+```
+
+Options: `--title` (big text above), `--caption` (small text below),
+`--size 1-16` (QR dot size), `--ecc L|M|Q|H` (error correction),
+`--dry-run` (build the bytes without printing).
+
 ## Known limitations
 - PPD drivers are deprecated in CUPS. They still work in CUPS 2.4, but CUPS 3
   will need a Printer Application instead.
@@ -145,6 +166,7 @@ build-appimage.sh           builds Thermagull-x86_64.AppImage
 install.sh / uninstall.sh   setup scripts (used by deploy.sh)
 tests/                      raster generator, ESC/POS decoder, test runner
 tests/samples/              long 80 mm test receipt PDF (+ the script that made it)
+tools/qrbon.py              print a QR receipt (link, WiFi or text)
 LICENSE                     MIT license
 ```
 
