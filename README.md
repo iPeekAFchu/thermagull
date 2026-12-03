@@ -14,9 +14,14 @@ file -> CUPS -> CUPS raster (8-bit gray, 180 dpi) -> rastertothermagull -> ESC/P
 ```
 
 ## Requirements
-- Linux with CUPS 2.x (tested target: Fedora, CUPS 2.4)
+- Linux with CUPS 2.x - any init system (systemd, SysV, OpenRC, runit): the
+  installer detects how to restart CUPS. Tested target: Fedora, CUPS 2.4.
 - Python 3.6 or newer
 - The printer on the network (raw port 9100), with 80 mm paper
+
+Package names in the scripts' hints are Fedora-style (`dnf`, `python3-tkinter`);
+on Debian/Ubuntu install the same things with `apt install cups python3-tk`, on
+Arch with `pacman -S cups tk`, etc. The code is the same on every distro.
 
 ## Install
 The easy way is `deploy.sh`. Run it without arguments to get a menu:

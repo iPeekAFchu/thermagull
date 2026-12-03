@@ -20,6 +20,24 @@ msg() {
 }
 die() { msg "ERROR: $1" "FEJL: $2" >&2; exit 1; }
 
+# Restart CUPS whatever the init system is (systemd, SysV, OpenRC, runit), and
+# fall back to telling cupsd to reload. Best-effort: a new filter is used per
+# job and the PPD is read when the queue is made, so this never aborts install.
+restart_cups() {
+    msg "Restarting CUPS" "Genstarter CUPS"
+    if command -v systemctl >/dev/null && systemctl restart cups 2>/dev/null; then return; fi
+    if command -v service >/dev/null; then
+        service cups restart 2>/dev/null && return
+        service cupsd restart 2>/dev/null && return
+    fi
+    if command -v rc-service >/dev/null; then
+        rc-service cupsd restart 2>/dev/null && return
+        rc-service cups restart 2>/dev/null && return
+    fi
+    command -v sv >/dev/null && sv restart cupsd 2>/dev/null && return
+    killall -HUP cupsd 2>/dev/null || true          # last resort: reload config
+}
+
 # --- Arguments -------------------------------------------------------------
 IP="${1:-}"
 QUEUE="${2:-Thermagull}"
@@ -41,7 +59,7 @@ PPD_SRC="$HERE/ppd/thermagull-tm-t88v.ppd"
                                                "filer i filter/ eller ppd/ mangler"
 
 # --- Required tools --------------------------------------------------------
-for tool in python3 lpadmin iconv systemctl; do
+for tool in python3 lpadmin iconv; do
     command -v "$tool" >/dev/null || die "'$tool' is not installed" "'$tool' er ikke installeret"
 done
 
@@ -85,8 +103,7 @@ chmod 0644 "$MODEL_DIR/thermagull-tm-t88v.ppd"
 if command -v restorecon >/dev/null; then
     restorecon -R "$FILTER_DIR/rastertothermagull" "$MODEL_DIR" || true
 fi
-msg "Restarting CUPS" "Genstarter CUPS"
-systemctl restart cups
+restart_cups
 
 # --- 4. Is the printer there? (bash /dev/tcp, 3 second timeout) ------------
 if timeout 3 bash -c "exec 3<>/dev/tcp/$IP/9100" 2>/dev/null; then

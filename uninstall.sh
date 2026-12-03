@@ -10,6 +10,21 @@ set -euo pipefail
 
 msg() { if [[ "${LANG:-}" == da* ]]; then echo "$2"; else echo "$1"; fi; }
 
+# Restart CUPS whatever the init system is (systemd, SysV, OpenRC, runit).
+restart_cups() {
+    if command -v systemctl >/dev/null && systemctl restart cups 2>/dev/null; then return; fi
+    if command -v service >/dev/null; then
+        service cups restart 2>/dev/null && return
+        service cupsd restart 2>/dev/null && return
+    fi
+    if command -v rc-service >/dev/null; then
+        rc-service cupsd restart 2>/dev/null && return
+        rc-service cups restart 2>/dev/null && return
+    fi
+    command -v sv >/dev/null && sv restart cupsd 2>/dev/null && return
+    killall -HUP cupsd 2>/dev/null || true
+}
+
 QUEUE="${1:-Thermagull}"
 if [[ $EUID -ne 0 ]]; then
     msg "ERROR: please run as root (sudo)" "FEJL: kør som root (sudo)" >&2
@@ -50,6 +65,6 @@ rm -f "$FILTER_DIR/rastertothermagull" "$FILTER_DIR/rastertoprintern"
 rm -rf /usr/share/cups/model/thermagull /usr/share/cups/model/printern
 
 # 4. Restart CUPS so it forgets the driver
-systemctl restart cups
+restart_cups
 msg "Thermagull is uninstalled (old Printern leftovers too)" \
     "Thermagull er afinstalleret (også gamle Printern-rester)"
