@@ -813,6 +813,39 @@ def delete_image(path):
     path.unlink()
 
 
+def rename_image(path, new_name):
+    """Rename a library picture to a name the user chose. Returns the new path.
+
+    The file extension is kept (so it still prints), odd characters in the
+    name are turned into '-', and a number is added if the name is taken.
+    Works only inside the library, never on files elsewhere.
+    """
+    path = Path(path).resolve()
+    folder = images_dir().resolve()
+    if path.parent != folder:
+        raise ValueError("refusing to rename a file outside the image library")
+    # Take the name as plain text, not a path. Drop a trailing image extension
+    # if the user typed one (so "Zombie.png" doesn't become "Zombie.png.png").
+    raw = str(new_name).strip()
+    base, ext = os.path.splitext(raw)
+    if ext.lower() in IMAGE_EXTS:
+        raw = base
+    # Allow letters (any language), numbers, space, dash, underscore; rest -> '-'
+    cleaned = "".join(c if (c.isalnum() or c in " -_") else "-" for c in raw).strip(" -")
+    while "--" in cleaned:                      # tidy up runs of dashes
+        cleaned = cleaned.replace("--", "-")
+    if not cleaned:
+        raise ValueError("please type a name")
+    dest = folder / f"{cleaned}{path.suffix}"
+    count = 1
+    while dest.exists() and dest != path:
+        dest = folder / f"{cleaned}-{count}{path.suffix}"
+        count += 1
+    if dest != path:
+        path.rename(dest)
+    return dest
+
+
 def _converter():
     """The first image converter we can find, or None."""
     for tool in ("magick", "convert", "gm"):
