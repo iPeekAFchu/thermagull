@@ -107,6 +107,10 @@ STRINGS = {
         "mtg_copies": "Copies:", "mtg_cut": "Cut between cards",
         "mtg_preview": "Preview", "mtg_save": "Save PNG...", "mtg_symbols": "Symbols...",
         "mtg_browse": "Browse...", "mtg_copy": "Copy",
+        "mtg_set_default": "Set as this token's default", "mtg_clear_default": "Clear default",
+        "mtg_default_set": "Default picture set for {name}",
+        "mtg_default_cleared": "Default picture removed for {name}",
+        "mtg_need_preset": "Pick a ready-made token first", "mtg_need_pic": "Choose a picture first",
         "mtg_details": "Token", "mtg_preview_title": "Preview",
         "mtg_hint": "Pick a ready-made token and press Use, or fill in your own below.",
         "mtg_preview_empty": "Press Preview to see the card",
@@ -188,6 +192,10 @@ STRINGS = {
         "mtg_copies": "Antal:", "mtg_cut": "Klip mellem kort",
         "mtg_preview": "Forhåndsvis", "mtg_save": "Gem PNG...", "mtg_symbols": "Symboler...",
         "mtg_browse": "Gennemse...", "mtg_copy": "Kopiér",
+        "mtg_set_default": "Sæt som denne tokens standard", "mtg_clear_default": "Fjern standard",
+        "mtg_default_set": "Standardbillede sat for {name}",
+        "mtg_default_cleared": "Standardbillede fjernet for {name}",
+        "mtg_need_preset": "Vælg en færdig token først", "mtg_need_pic": "Vælg et billede først",
         "mtg_details": "Token", "mtg_preview_title": "Forhåndsvisning",
         "mtg_hint": "Vælg en færdig token og tryk Brug, eller lav din egen nedenfor.",
         "mtg_preview_empty": "Tryk Forhåndsvis for at se kortet",
@@ -209,6 +217,18 @@ BORDER = "#2b3444"          # thin edges around panels and fields
 HOVER = "#273041"           # button background on hover
 ACCENT_HI = "#ffc15a"       # brighter amber when a primary button is hovered
 ACCENT2 = "#5fb3c4"         # a cool teal second accent (the sea)
+
+# Magic: The Gathering flavour. The amber accent doubles as the gold of a card
+# frame; the five mana colors are tuned to read on the dark theme (black mana
+# is shown as a muted purple, white as warm parchment).
+GOLD = "#c7a24a"            # card-border gold, for panel edges and frame lines
+MANA_W = "#e9e1c3"          # white
+MANA_U = "#3d8fd1"          # blue
+MANA_B = "#9a84c7"          # black (muted purple so it shows on dark)
+MANA_R = "#d85a4f"          # red
+MANA_G = "#5faa63"          # green
+MANA = (MANA_W, MANA_U, MANA_B, MANA_R, MANA_G)
+
 FONT = ("DejaVu Sans Mono", 10)     # keeps the terminal look; Tk substitutes if missing
 FONT_SMALL = ("DejaVu Sans Mono", 9)
 FONT_TITLE = ("DejaVu Sans Mono", 16, "bold")
@@ -316,10 +336,10 @@ class ThermagullApp:
         style.configure("Title.TLabel", background=HEADER_BG, foreground=ACCENT, font=FONT_TITLE)
         style.configure("Tag.TLabel", background=HEADER_BG, foreground=DIM, font=FONT_TAG)
 
-        # --- panels (the LabelFrame boxes): soft border, amber heading
-        style.configure("Panel.TLabelframe", background=BG, bordercolor=BORDER,
+        # --- panels (the LabelFrame boxes): a thin gold edge like a card frame
+        style.configure("Panel.TLabelframe", background=BG, bordercolor=GOLD,
                         relief="solid", borderwidth=1)
-        style.configure("Panel.TLabelframe.Label", background=BG, foreground=ACCENT,
+        style.configure("Panel.TLabelframe.Label", background=BG, foreground=GOLD,
                         font=(FONT[0], 10, "bold"))
 
         style.configure("TLabel", background=BG, foreground=FG)
@@ -377,6 +397,26 @@ class ThermagullApp:
         except (tk.TclError, OSError):
             pass                               # no icon is fine
 
+    def _mana_bar(self, parent, height=3):
+        """A thin five-segment W/U/B/R/G bar, like a Magic card's mana identity."""
+        bar = tk.Frame(parent, bg=HEADER_BG)
+        for index, color in enumerate(MANA):
+            tk.Frame(bar, bg=color, height=height).grid(row=0, column=index, sticky="we")
+            bar.columnconfigure(index, weight=1, uniform="mana")   # equal widths
+        return bar
+
+    def _mana_pips(self, parent, radius=4):
+        """Five little mana dots (W/U/B/R/G) for the header."""
+        gap = radius * 2 + 5
+        canvas = tk.Canvas(parent, width=gap * 5, height=radius * 2 + 2,
+                           bg=HEADER_BG, highlightthickness=0)
+        for index, color in enumerate(MANA):
+            cx = radius + 1 + index * gap
+            cy = radius + 1
+            canvas.create_oval(cx - radius, cy - radius, cx + radius, cy + radius,
+                               fill=color, outline=HEADER_BG)
+        return canvas
+
     def t(self, key):
         """Translate a text key into the current language."""
         return STRINGS[self.lang].get(key, key)
@@ -404,6 +444,7 @@ class ThermagullApp:
         names.pack(side="left")
         ttk.Label(names, text="Thermagull", style="Title.TLabel").pack(anchor="w")
         ttk.Label(names, text="receipt printer control", style="Tag.TLabel").pack(anchor="w")
+        self._mana_pips(names).pack(anchor="w", pady=(3, 0))    # W/U/B/R/G mana dots
 
         # Right: language toggle and the queue name
         self.lang_button = ttk.Button(top, command=self.toggle_language, width=8)
@@ -413,8 +454,9 @@ class ThermagullApp:
         entry.bind("<Return>", lambda e: self.refresh())
         self.tr(ttk.Label(top, style="Header.TLabel"), "queue").pack(side="right")
 
-        # A thin amber rule under the header, like a horizon line
-        tk.Frame(self.root, background=ACCENT, height=2).pack(fill="x")
+        # Under the header: a gold frame line, then the five-color mana bar
+        tk.Frame(self.root, background=GOLD, height=1).pack(fill="x")
+        self._mana_bar(self.root).pack(fill="x")
 
     def _build_tabs(self):
         self.notebook = ttk.Notebook(self.root)
@@ -1388,6 +1430,13 @@ class ThermagullApp:
                                           values=[], postcommand=self._mtg_refresh_library)
         self.mtg_lib_combo.grid(row=1, column=1, columnspan=2, sticky="we", pady=(6, 0))
         self.mtg_lib_combo.bind("<<ComboboxSelected>>", lambda e: self._mtg_pick_library())
+        # Make the current picture the saved default for the chosen ready-made
+        # token (so it is used automatically), or clear that default again.
+        default_row = ttk.Frame(art)
+        default_row.grid(row=2, column=0, columnspan=3, sticky="w", pady=(8, 0))
+        self.tr(ttk.Button(default_row, command=self.mtg_set_default), "mtg_set_default").pack(side="left")
+        self.tr(ttk.Button(default_row, command=self.mtg_clear_default), "mtg_clear_default").pack(
+            side="left", padx=(6, 0))
 
         # --- right: the live preview, centred in its own panel
         preview = self.tr(ttk.LabelFrame(body, style="Panel.TLabelframe", padding=10), "mtg_preview_title")
@@ -1465,8 +1514,12 @@ class ThermagullApp:
         self.mtg_color_var.set(color or "Colorless")
         self.mtg_text.delete("1.0", "end")
         self.mtg_text.insert("1.0", text)
-        # Keep the chosen picture (file or "From Images") so you can put the same
-        # art on several ready-made tokens without picking it again each time.
+        # If this token has a saved default picture, use it. Otherwise keep the
+        # current one, so you can put the same art on several tokens by hand.
+        default = core.mtg_default_art(key)
+        if default:
+            self.mtg_art_var.set(str(default))
+            self.mtg_lib_var.set("")
         self._mtg_update_command()
         self.mtg_preview()
 
@@ -1548,6 +1601,32 @@ class ThermagullApp:
         if command:
             self.root.clipboard_clear()
             self.root.clipboard_append(command)
+
+    def mtg_set_default(self):
+        """Save the current picture as the chosen ready-made token's default."""
+        key = self.mtg_preset_var.get().strip()
+        if not key:
+            self.log(self.t("mtg_need_preset"), "bad")
+            return
+        art = self.mtg_art_var.get().strip()
+        if not art:
+            self.log(self.t("mtg_need_pic"), "bad")
+            return
+        try:
+            core.mtg_set_default_art(key, art)
+        except (ValueError, OSError) as err:
+            self.log(str(err), "bad")
+            return
+        self.log(self.t("mtg_default_set").format(name=key), "good")
+
+    def mtg_clear_default(self):
+        """Remove the chosen ready-made token's default picture."""
+        key = self.mtg_preset_var.get().strip()
+        if not key:
+            self.log(self.t("mtg_need_preset"), "bad")
+            return
+        core.mtg_clear_default_art(key)
+        self.log(self.t("mtg_default_cleared").format(name=key), "good")
 
     def mtg_show_symbols(self):
         """Pop up the list of mana symbols usable in the rules text."""

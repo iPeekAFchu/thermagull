@@ -980,6 +980,53 @@ def mtg_symbols():
     return _mtg().SYMBOL_HELP
 
 
+# --- Default picture for a ready-made token ---------------------------------
+# These reuse the generator's art folder (mtgtoken.ART_DIR). A picture saved
+# there as "<preset>.<ext>" is used automatically whenever that token is drawn,
+# by the GUI and by the command line alike (mtgtoken.find_art).
+def mtg_art_dir():
+    """The folder where per-token default pictures live (created on first use)."""
+    folder = Path(_mtg().ART_DIR)
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def mtg_default_art(key):
+    """The default picture path for a preset, or None if it has none."""
+    mtg = _mtg()
+    preset = mtg.PRESETS.get(key.lower())
+    name = preset[0] if preset else None
+    return mtg.find_art(key, name)
+
+
+def mtg_set_default_art(key, src):
+    """Make `src` the default picture for a preset. Returns the stored path.
+
+    The picture is copied into the art folder as "<preset>.<ext>", replacing any
+    earlier default for that token. From then on the token draws with it unless
+    you choose a different picture for a single print.
+    """
+    key = key.lower()
+    src = Path(src)
+    if src.suffix.lower() not in IMAGE_EXTS:
+        raise ValueError(f"unsupported image type: {src.suffix}")
+    folder = mtg_art_dir()
+    mtg_clear_default_art(key)                 # drop any old default first
+    dest = folder / f"{key}{src.suffix.lower()}"
+    shutil.copy2(src, dest)
+    return dest
+
+
+def mtg_clear_default_art(key):
+    """Remove a preset's default picture, if it has one."""
+    key = key.lower()
+    folder = mtg_art_dir()
+    for ext in IMAGE_EXTS:
+        candidate = folder / f"{key}{ext}"
+        if candidate.exists():
+            candidate.unlink()
+
+
 # A token is described by five explicit fields plus an optional art path. The
 # GUI is the single source of truth: "Use preset" just fills the fields in, so
 # what you see is exactly what gets drawn and what the shown command says.
