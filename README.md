@@ -91,10 +91,12 @@ Example: `lp -d Thermagull -o CutMode=Job -o DitherMode=Threshold receipt.txt`
   follow a new IP) and the WebConfig password. This uses Epson's WebConfig API
   (`/webconfig/set_*.cgi`, or `/PrinterConfigurationPage/` on older firmware).
   The API has no restart command, so restart the printer with its power switch.
-- **Text**: type a note and print it straight to the printer (center, bold,
-  big, cut). **QR**: print a QR receipt for a link, a text, or a Wi-Fi network.
-  Both send ESC/POS directly to the printer IP, like the `tools/` scripts, so
-  they use the printer's own bold/double-size text and built-in QR code.
+- **Text**: a small word processor for notes. Select text and make it bold,
+  underlined, inverted (white on black), big or huge; align lines left, center
+  or right; long lines are word-wrapped to the paper width. **QR**: print a QR
+  receipt for a link, a text, or a Wi-Fi network. Both send ESC/POS directly to
+  the printer IP, like the `tools/` scripts, so they use the printer's own text
+  styles and built-in QR code.
 - **Images**: a kept library of pictures. Add images (they are copied into a data
   folder and stay between runs), print any of them, or delete them. PNG/GIF get a
   thumbnail on their own; other formats get one too if ImageMagick (`convert`) is

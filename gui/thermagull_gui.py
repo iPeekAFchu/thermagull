@@ -20,6 +20,7 @@ import base64
 import json
 import os
 import queue
+import re
 import sys
 import threading
 import tkinter as tk
@@ -116,10 +117,14 @@ STRINGS = {
         "rename": "Rename", "rename_prompt": "New name for this picture:",
         "renamed": "Renamed to {name}",
         "tab_text": "Text", "tab_qr": "QR",
-        "w_center": "Center", "w_bold": "Bold", "w_big": "Big", "w_cut": "Cut",
+        "w_cut": "Cut", "ed_bold": "B", "ed_underline": "U", "ed_invert": "Inv",
+        "ed_normal": "Normal", "ed_big": "Big", "ed_huge": "Huge",
+        "ed_left": "Left", "ed_center": "Center", "ed_right": "Right", "ed_clear": "Clear style",
         "w_nothing": "Nothing to print", "w_sent": "Sent to the printer",
         "w_no_tools": "The tools/ folder is missing, so this tab cannot print.",
-        "text_hint": "Type a note and print it straight to the printer.",
+        "text_hint": "Select text and press a button to style it (Ctrl+B bold, Ctrl+U "
+                     "underline). Nothing selected = the whole line. Left/Center/Right "
+                     "work on whole lines.",
         "qr_type": "Type:", "qr_size": "Size:", "qr_data": "Data / SSID:",
         "qr_pass": "Wi-Fi password:", "qr_caption": "Caption (optional):",
         "qr_print": "Print QR", "qr_need": "Type the data (or Wi-Fi SSID) first",
@@ -211,10 +216,14 @@ STRINGS = {
         "rename": "Omdøb", "rename_prompt": "Nyt navn til billedet:",
         "renamed": "Omdøbt til {name}",
         "tab_text": "Tekst", "tab_qr": "QR",
-        "w_center": "Centrér", "w_bold": "Fed", "w_big": "Stor", "w_cut": "Klip",
+        "w_cut": "Klip", "ed_bold": "F", "ed_underline": "U", "ed_invert": "Inv",
+        "ed_normal": "Normal", "ed_big": "Stor", "ed_huge": "Kæmpe",
+        "ed_left": "Venstre", "ed_center": "Midt", "ed_right": "Højre", "ed_clear": "Ryd stil",
         "w_nothing": "Intet at printe", "w_sent": "Sendt til printeren",
         "w_no_tools": "Mappen tools/ mangler, så denne fane kan ikke printe.",
-        "text_hint": "Skriv en note og print den direkte på printeren.",
+        "text_hint": "Markér tekst og tryk på en knap for at style den (Ctrl+B fed, Ctrl+U "
+                     "understreget). Intet markeret = hele linjen. Venstre/Midt/Højre "
+                     "gælder hele linjer.",
         "qr_type": "Type:", "qr_size": "Størrelse:", "qr_data": "Data / SSID:",
         "qr_pass": "WiFi-adgangskode:", "qr_caption": "Overskrift (valgfri):",
         "qr_print": "Print QR", "qr_need": "Skriv data (eller WiFi-navn) først",
@@ -376,6 +385,66 @@ class RoundedButton(tk.Canvas):
     def _on_click(self, _):
         if not self._disabled and self._command:
             self._command()
+
+
+# ---------------------------------------------------------------------------
+# The Text tab's little word processor: styled lines -> ESC/POS
+# ---------------------------------------------------------------------------
+PRINT_COLS = 42                         # characters per line at normal size (80 mm, font A)
+CHAR_STYLES = ("bold", "underline", "invert", "big", "huge")   # per-character styles
+ALIGN_STYLES = ("center", "right")      # per-line styles (left is the default)
+SIZE_OF = {"big": 2, "huge": 3}         # how many times wider and taller
+
+
+def wrap_runs(runs, cols=PRINT_COLS):
+    """Word-wrap one line of styled runs so words are not cut in the middle.
+
+    `runs` is a list of (text, styles). Big text takes 2 columns per character
+    and huge takes 3, so a line holds fewer of them. Returns a list of lines,
+    each again a list of (text, styles).
+    """
+    lines, current, used = [], [], 0
+    for text, styles in runs:
+        width = max([SIZE_OF.get(name, 1) for name in styles] or [1])
+        for piece in re.findall(r"\s+|\S+", text):          # words and the gaps between
+            need = len(piece) * width
+            if used + need > cols and used > 0:
+                lines.append(current)
+                current, used = [], 0
+                if piece.isspace():
+                    continue                               # no space at the start of a line
+            while need > cols:                             # one word longer than the paper
+                fit = max(1, (cols - used) // width)
+                current.append((piece[:fit], styles))
+                lines.append(current)
+                current, used = [], 0
+                piece = piece[fit:]
+                need = len(piece) * width
+            current.append((piece, styles))
+            used += need
+    lines.append(current)
+    return lines
+
+
+def build_rich_receipt(receipt, lines, cut=True):
+    """Fill an escpos.Receipt from styled lines and return its bytes.
+
+    `lines` is a list of (align, runs): align is "left", "center" or "right",
+    runs is a list of (text, set_of_style_names) from CHAR_STYLES.
+    """
+    for align, runs in lines:
+        getattr(receipt, align)()
+        for wrapped in wrap_runs(runs):
+            for text, styles in wrapped:
+                size = max([SIZE_OF.get(name, 1) for name in styles] or [1])
+                receipt.bold("bold" in styles).underline("underline" in styles)
+                receipt.invert("invert" in styles).size(size, size)
+                receipt.text(text)
+            receipt.text("\n")
+    receipt.bold(False).underline(False).invert(False).size(1, 1).left()
+    if cut:
+        receipt.cut()
+    return receipt.bytes()
 
 
 CONFIG_FILE = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "thermagull" / "gui.json"
@@ -1995,47 +2064,157 @@ class ThermagullApp:
                          lambda _: self.log(f"{title}: {self.t('w_sent')}", "good"))
 
     def _build_text_tab(self, tab):
-        self.text_center = tk.BooleanVar()
-        self.text_bold = tk.BooleanVar()
-        self.text_big = tk.BooleanVar()
+        """A small word processor: style parts of the text, then print it."""
         self.text_cut = tk.BooleanVar(value=True)
-        self.tr(ttk.Label(tab, style="Dim.TLabel"), "text_hint").pack(anchor="w", pady=(0, 6))
+        self.tr(ttk.Label(tab, style="Dim.TLabel", wraplength=900, justify="left"),
+                "text_hint").pack(anchor="w", pady=(0, 6))
+
+        # --- toolbar: character styles | sizes | line alignment | clear
+        bar = ttk.Frame(tab)
+        bar.pack(fill="x", pady=(0, 6))
+        groups = (
+            (("ed_bold", lambda: self.text_toggle("bold")),
+             ("ed_underline", lambda: self.text_toggle("underline")),
+             ("ed_invert", lambda: self.text_toggle("invert"))),
+            (("ed_normal", lambda: self.text_size(None)),
+             ("ed_big", lambda: self.text_size("big")),
+             ("ed_huge", lambda: self.text_size("huge"))),
+            (("ed_left", lambda: self.text_align(None)),
+             ("ed_center", lambda: self.text_align("center")),
+             ("ed_right", lambda: self.text_align("right"))),
+            (("ed_clear", self.text_clear_style),),
+        )
+        for group in groups:
+            for key, command in group:
+                self.tr(RoundedButton(bar, style="Token.TButton", command=command),
+                        key).pack(side="left", padx=(0, 4))
+            ttk.Frame(bar, width=14).pack(side="left")       # a gap between groups
+
         self.text_box = tk.Text(tab, height=8, bg=PANEL, fg=FG, insertbackground=ACCENT,
                                 relief="flat", highlightthickness=1, highlightbackground=BORDER,
-                                highlightcolor=ACCENT, font=FONT, wrap="word", padx=8, pady=6)
+                                highlightcolor=ACCENT, font=FONT, wrap="word", padx=8, pady=6,
+                                undo=True)
         self.text_box.pack(fill="both", expand=True)
+        # How each style looks in the editor. Bold and the sizes need a font of
+        # their own, and fonts do not combine, so those are drawn with helper
+        # tags ("f_...") that _text_restyle() rebuilds after every change.
+        self.text_box.tag_configure("underline", underline=True)
+        self.text_box.tag_configure("invert", background=FG, foreground=BG)
+        self.text_box.tag_configure("center", justify="center")
+        self.text_box.tag_configure("right", justify="right")
+        self.text_box.tag_raise("sel")                         # keep the selection visible
+        self.text_box.bind("<Control-b>", lambda e: self.text_toggle("bold") or "break")
+        self.text_box.bind("<Control-u>", lambda e: self.text_toggle("underline") or "break")
+
         opts = ttk.Frame(tab)
         opts.pack(fill="x", pady=8)
-        for key, var in (("w_center", self.text_center), ("w_bold", self.text_bold),
-                         ("w_big", self.text_big), ("w_cut", self.text_cut)):
-            self.tr(self._check(opts, variable=var), key).pack(side="left", padx=(0, 12))
+        self.tr(self._check(opts, variable=self.text_cut), "w_cut").pack(side="left")
         button = self.tr(RoundedButton(opts, style="Accent.TButton", command=self.print_text), "print")
         button.pack(side="right")
         self.action_buttons.append(button)
 
+    def _text_range(self, whole_lines=False):
+        """The selected text, or the cursor's line when nothing is selected."""
+        box = self.text_box
+        try:
+            first, last = box.index("sel.first"), box.index("sel.last")
+        except tk.TclError:                                    # nothing selected
+            first, last = box.index("insert linestart"), box.index("insert lineend")
+        if whole_lines:
+            first = box.index(f"{first} linestart")
+            last = box.index(f"{last} lineend +1c")            # +1c takes the line break too
+        return first, last
+
+    def text_toggle(self, style):
+        """Turn a character style on for the selection, or off if it is already on."""
+        first, last = self._text_range()
+        box = self.text_box
+        if style in box.tag_names(first):
+            box.tag_remove(style, first, last)
+        else:
+            box.tag_add(style, first, last)
+        self._text_restyle()
+
+    def text_size(self, style):
+        """Set the size of the selection: None (normal), "big" or "huge"."""
+        first, last = self._text_range()
+        for name in SIZE_OF:
+            self.text_box.tag_remove(name, first, last)
+        if style:
+            self.text_box.tag_add(style, first, last)
+        self._text_restyle()
+
+    def text_align(self, style):
+        """Align the selected lines: None (left), "center" or "right"."""
+        first, last = self._text_range(whole_lines=True)
+        for name in ALIGN_STYLES:
+            self.text_box.tag_remove(name, first, last)
+        if style:
+            self.text_box.tag_add(style, first, last)
+
+    def text_clear_style(self):
+        first, last = self._text_range()
+        for name in CHAR_STYLES:
+            self.text_box.tag_remove(name, first, last)
+        self._text_restyle()
+
+    def _text_runs(self):
+        """The editor's content as a list of (text, set of character styles)."""
+        active, runs = set(), []
+        for kind, value, _ in self.text_box.dump("1.0", "end-1c", tag=True, text=True):
+            if kind == "tagon" and value in CHAR_STYLES:
+                active.add(value)
+            elif kind == "tagoff":
+                active.discard(value)
+            elif kind == "text":
+                runs.append((value, frozenset(active)))
+        return runs
+
+    def _text_restyle(self):
+        """Redraw bold and big text in the editor with matching fonts."""
+        box = self.text_box
+        for name in box.tag_names():
+            if name.startswith("f_"):
+                box.tag_delete(name)
+        position = "1.0"
+        for text, styles in self._text_runs():
+            end = box.index(f"{position} +{len(text)}c")
+            size = {1: FONT[1], 2: 18, 3: 26}[max([SIZE_OF.get(n, 1) for n in styles] or [1])]
+            bold = "bold" in styles
+            if bold or size != FONT[1]:
+                name = f"f_{size}{'b' if bold else ''}"
+                box.tag_configure(name, font=(FONT[0], size, "bold" if bold else "normal"))
+                box.tag_add(name, position, end)
+            position = end
+
+    def _text_lines(self):
+        """Split the styled runs into lines with their alignment, ready to print."""
+        lines, current, number = [], [], 1
+
+        def close():
+            nonlocal current, number
+            tags = self.text_box.tag_names(f"{number}.0")
+            align = next((name for name in ALIGN_STYLES if name in tags), "left")
+            lines.append((align, current))
+            current, number = [], number + 1
+
+        for text, styles in self._text_runs():
+            parts = text.split("\n")
+            for index, part in enumerate(parts):
+                if index:                                      # a line break came before this part
+                    close()
+                if part:
+                    current.append((part, styles))
+        close()
+        return lines
+
     def print_text(self):
-        content = self.text_box.get("1.0", "end-1c")
-        if not content.strip():
+        if not self.text_box.get("1.0", "end-1c").strip():
             self.log(self.t("w_nothing"), "bad")
             return
-        center, bold, big, cut = (self.text_center.get(), self.text_bold.get(),
-                                  self.text_big.get(), self.text_cut.get())
-
-        def make():
-            receipt = self._tool("escpos").Receipt()
-            if center:
-                receipt.center()
-            if bold:
-                receipt.bold(True)
-            if big:
-                receipt.size(2, 2)
-            for row in content.split("\n"):
-                receipt.line(row)
-            receipt.bold(False).size(1, 1)
-            if cut:
-                receipt.cut()
-            return receipt.bytes()
-        self._send_job(self.t("print"), make)
+        lines, cut = self._text_lines(), self.text_cut.get()   # read the editor in the GUI thread
+        self._send_job(self.t("print"),
+                       lambda: build_rich_receipt(self._tool("escpos").Receipt(), lines, cut))
 
     def _build_qr_tab(self, tab):
         self.qr_kind = tk.StringVar(value="url")

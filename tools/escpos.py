@@ -69,6 +69,15 @@ class Receipt:
         self.buf += ESC + b"E" + (b"\x01" if on else b"\x00")
         return self
 
+    def underline(self, on=True):
+        self.buf += ESC + b"-" + (b"\x01" if on else b"\x00")
+        return self
+
+    def invert(self, on=True):
+        """White text on a black bar (GS B)."""
+        self.buf += GS + b"B" + (b"\x01" if on else b"\x00")
+        return self
+
     # --- text
     def text(self, string):
         self.buf += string.encode(ENCODING, "replace")
