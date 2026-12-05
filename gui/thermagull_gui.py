@@ -129,10 +129,18 @@ STRINGS = {
         "text_hint": "Select text and press a button to style it (Ctrl+B bold, Ctrl+U "
                      "underline). Nothing selected = the whole line. Left/Center/Right "
                      "work on whole lines.",
-        "qr_type": "Type:", "qr_size": "Size:", "qr_data": "Data / SSID:",
-        "qr_pass": "Wi-Fi password:", "qr_caption": "Caption (optional):",
-        "qr_print": "Print QR", "qr_need": "Type the data (or Wi-Fi SSID) first",
-        "qr_hint": "url and text: put it in Data. wifi: Data is the network name.",
+        "qr_hint": "Pick what the code should do, fill in the fields, and print.",
+        "qr_k_link": "Link", "qr_k_text": "Text", "qr_k_wifi": "Wi-Fi",
+        "qr_k_email": "E-mail", "qr_k_phone": "Phone",
+        "qr_link": "Web address", "qr_text": "Text", "qr_ssid": "Network name",
+        "qr_pass": "Password", "qr_auth": "Security", "qr_hidden": "Hidden network",
+        "qr_email": "E-mail address", "qr_phone": "Phone number",
+        "qr_caption": "Heading (optional)", "qr_size": "Size",
+        "qr_small": "Small", "qr_medium": "Medium", "qr_large": "Large",
+        "qr_under": "Also print the content as text under the code",
+        "qr_print": "Print QR", "qr_need": "Fill in the field first",
+        "qr_need_pass": "This security type needs a password (or pick 'none')",
+        "qr_encodes": "The code will contain:",
         "tab_mtg": "MTG tokens", "mtg_preset": "Ready-made token:",
         "mtg_use_preset": "Use", "mtg_custom": "(custom)",
         "mtg_name": "Name", "mtg_type": "Type line", "mtg_pt": "Power/Tough.",
@@ -232,10 +240,18 @@ STRINGS = {
         "text_hint": "Markér tekst og tryk på en knap for at style den (Ctrl+B fed, Ctrl+U "
                      "understreget). Intet markeret = hele linjen. Venstre/Midt/Højre "
                      "gælder hele linjer.",
-        "qr_type": "Type:", "qr_size": "Størrelse:", "qr_data": "Data / SSID:",
-        "qr_pass": "WiFi-adgangskode:", "qr_caption": "Overskrift (valgfri):",
-        "qr_print": "Print QR", "qr_need": "Skriv data (eller WiFi-navn) først",
-        "qr_hint": "url og text: skriv det i Data. wifi: Data er netværkets navn.",
+        "qr_hint": "Vælg hvad koden skal gøre, udfyld felterne, og print.",
+        "qr_k_link": "Link", "qr_k_text": "Tekst", "qr_k_wifi": "WiFi",
+        "qr_k_email": "E-mail", "qr_k_phone": "Telefon",
+        "qr_link": "Webadresse", "qr_text": "Tekst", "qr_ssid": "Netværksnavn",
+        "qr_pass": "Adgangskode", "qr_auth": "Sikkerhed", "qr_hidden": "Skjult netværk",
+        "qr_email": "E-mailadresse", "qr_phone": "Telefonnummer",
+        "qr_caption": "Overskrift (valgfri)", "qr_size": "Størrelse",
+        "qr_small": "Lille", "qr_medium": "Mellem", "qr_large": "Stor",
+        "qr_under": "Print også indholdet som tekst under koden",
+        "qr_print": "Print QR", "qr_need": "Udfyld feltet først",
+        "qr_need_pass": "Denne sikkerhedstype kræver en adgangskode (eller vælg 'none')",
+        "qr_encodes": "Koden kommer til at indeholde:",
         "tab_mtg": "MTG-tokens", "mtg_preset": "Færdig token:",
         "mtg_use_preset": "Brug", "mtg_custom": "(egen)",
         "mtg_name": "Navn", "mtg_type": "Typelinje", "mtg_pt": "Styrke/Udh.",
@@ -453,6 +469,39 @@ def build_rich_receipt(receipt, lines, cut=True):
     if cut:
         receipt.cut()
     return receipt.bytes()
+
+
+QR_SIZES = {"qr_small": 4, "qr_medium": 6, "qr_large": 9}    # dots per QR module
+
+
+def qr_content(kind, value, password="", auth="WPA", hidden=False):
+    """What goes inside the QR code, and the lines to print under it.
+
+    kind is "link", "text", "wifi", "email" or "phone"; value is the main field.
+    Returns (payload, lines). Raises ValueError("qr_need") / ("qr_need_pass")
+    when a field is missing - the name is the key of the message to show.
+    """
+    value = value.strip()
+    if not value:
+        raise ValueError("qr_need")
+    if kind == "link":
+        if not re.match(r"^([a-z][a-z0-9+.-]*://|mailto:|tel:)", value, re.I):   # no scheme yet
+            value = "https://" + value
+        return value, [value]
+    if kind == "email":
+        return "mailto:" + value, [value]
+    if kind == "phone":
+        return "tel:" + re.sub(r"[^0-9+]", "", value), [value]
+    if kind == "wifi":
+        def esc(text):                                           # \ ; , : " need a backslash
+            return re.sub(r'([\;,:"])', r"\\\1", text)
+        auth = "nopass" if auth.lower().startswith("no") else auth.upper()
+        if auth != "nopass" and not password:
+            raise ValueError("qr_need_pass")
+        secret = "" if auth == "nopass" else f"P:{esc(password)};"
+        payload = f"WIFI:T:{auth};S:{esc(value)};{secret}{'H:true;' if hidden else ''};"
+        return payload, ["WiFi: " + value] + ([password] if secret else [])
+    return value, value.split("\n")                              # plain text
 
 
 NOTE_EXT = ".tgnote"                    # a saved note: JSON with the text and its styles
@@ -2351,53 +2400,122 @@ class ThermagullApp:
                        lambda: build_rich_receipt(self._tool("escpos").Receipt(), lines, cut))
 
     def _build_qr_tab(self, tab):
-        self.qr_kind = tk.StringVar(value="url")
-        self.qr_data = tk.StringVar()
-        self.qr_title = tk.StringVar()
-        self.qr_pass = tk.StringVar()
-        self.qr_size = tk.StringVar(value="6")
+        """Pick a kind of code, fill in only the fields that kind needs, print."""
+        self.qr_kind = "link"
+        self.qr_size_key = "qr_medium"
+        self.qr_values = {name: tk.StringVar() for name in
+                          ("link", "text", "wifi", "email", "phone", "pass", "title")}
+        self.qr_auth = tk.StringVar(value="WPA")
+        self.qr_hidden = tk.BooleanVar()
+        self.qr_under = tk.BooleanVar(value=True)
+        self.qr_encodes = tk.StringVar()
         self.tr(ttk.Label(tab, style="Dim.TLabel"), "qr_hint").pack(anchor="w", pady=(0, 6))
-        row = ttk.Frame(tab)
-        row.pack(fill="x", pady=(0, 6))
-        self.tr(ttk.Label(row), "qr_type").pack(side="left")
-        self._menu(row, self.qr_kind, ["url", "text", "wifi"], width=8).pack(side="left", padx=6)
-        self.tr(ttk.Label(row), "qr_size").pack(side="left", padx=(12, 4))
-        self._menu(row, self.qr_size, [str(n) for n in range(3, 11)], width=4).pack(side="left")
-        grid = ttk.Frame(tab)
-        grid.pack(fill="x", pady=4)
-        grid.columnconfigure(1, weight=1)
-        for line, (key, var) in enumerate((("qr_data", self.qr_data), ("qr_pass", self.qr_pass),
-                                           ("qr_caption", self.qr_title))):
-            self.tr(ttk.Label(grid), key).grid(row=line, column=0, sticky="w", pady=3)
-            self._entry(grid, textvariable=var).grid(row=line, column=1, sticky="we", padx=6, pady=3)
+
+        # --- what kind of code: one button each, the chosen one is gold
+        kinds = ttk.Frame(tab)
+        kinds.pack(fill="x", pady=(0, 8))
+        self.qr_kind_buttons = {}
+        for kind in ("link", "text", "wifi", "email", "phone"):
+            button = self.tr(RoundedButton(kinds, style="Token.TButton",
+                                           command=lambda k=kind: self.qr_select(k)), "qr_k_" + kind)
+            button.pack(side="left", padx=(0, 4))
+            self.qr_kind_buttons[kind] = button
+
+        # --- the fields: one small frame per kind, only the chosen one is shown
+        box = self.tr(ttk.LabelFrame(tab, style="Panel.TLabelframe", padding=10), "tab_qr")
+        box.pack(fill="x")
+        box.columnconfigure(0, weight=1)
+        self.qr_frames = {}
+
+        def row(parent, line, key, widget):
+            self.tr(ttk.Label(parent, width=20, anchor="e"), key).grid(
+                row=line, column=0, sticky="e", padx=(0, 8), pady=3)
+            widget.grid(row=line, column=1, sticky="we", pady=3)
+
+        for kind in ("link", "text", "email", "phone", "wifi"):
+            frame = self.qr_frames[kind] = ttk.Frame(box)
+            frame.columnconfigure(1, weight=1)
+            label = {"wifi": "qr_ssid"}.get(kind, "qr_" + kind)
+            row(frame, 0, label, self._entry(frame, textvariable=self.qr_values[kind]))
+            if kind == "wifi":
+                row(frame, 1, "qr_pass", self._entry(frame, textvariable=self.qr_values["pass"]))
+                row(frame, 2, "qr_auth", self._menu(frame, self.qr_auth, ["WPA", "WEP", "none"], width=8))
+                self.tr(self._check(frame, variable=self.qr_hidden), "qr_hidden").grid(
+                    row=3, column=1, sticky="w", pady=3)
+        common = ttk.Frame(box)
+        common.grid(row=1, column=0, sticky="we")
+        common.columnconfigure(1, weight=1)
+        row(common, 0, "qr_caption", self._entry(common, textvariable=self.qr_values["title"]))
+        sizes = ttk.Frame(common)
+        self.qr_size_buttons = {}
+        for key in QR_SIZES:
+            button = self.tr(RoundedButton(sizes, style="Token.TButton",
+                                           command=lambda k=key: self.qr_set_size(k)), key)
+            button.pack(side="left", padx=(0, 4))
+            self.qr_size_buttons[key] = button
+        row(common, 1, "qr_size", sizes)
+        self.tr(self._check(common, variable=self.qr_under), "qr_under").grid(
+            row=2, column=1, sticky="w", pady=3)
+
+        # --- show exactly what the phone will read, so there are no surprises
+        self.tr(ttk.Label(tab, style="Dim.TLabel"), "qr_encodes").pack(anchor="w", pady=(10, 0))
+        ttk.Label(tab, textvariable=self.qr_encodes, wraplength=900, justify="left").pack(anchor="w")
+        for variable in list(self.qr_values.values()) + [self.qr_auth, self.qr_hidden]:
+            variable.trace_add("write", lambda *_: self._qr_update())
+
         button = self.tr(RoundedButton(tab, style="Accent.TButton", command=self.print_qr), "qr_print")
         button.pack(anchor="e", pady=8)
         self.action_buttons.append(button)
+        self.qr_select("link")
+        self.qr_set_size("qr_medium")
+
+    def qr_select(self, kind):
+        """Show the fields for one kind of code and light up its button."""
+        self.qr_kind = kind
+        for name, frame in self.qr_frames.items():
+            if name == kind:
+                frame.grid(row=0, column=0, sticky="we")
+            else:
+                frame.grid_remove()
+        for name, button in self.qr_kind_buttons.items():
+            button.configure(style="TokenOn.TButton" if name == kind else "Token.TButton")
+        self._qr_update()
+
+    def qr_set_size(self, key):
+        self.qr_size_key = key
+        for name, button in self.qr_size_buttons.items():
+            button.configure(style="TokenOn.TButton" if name == key else "Token.TButton")
+
+    def _qr_content(self):
+        """(payload, lines under the code) for the fields as they are now."""
+        return qr_content(self.qr_kind, self.qr_values[self.qr_kind].get(),
+                          self.qr_values["pass"].get(), self.qr_auth.get(), self.qr_hidden.get())
+
+    def _qr_update(self):
+        """Keep the 'the code will contain' line in step with the fields."""
+        try:
+            self.qr_encodes.set(self._qr_content()[0])
+        except ValueError:
+            self.qr_encodes.set("-")
 
     def print_qr(self):
-        kind = self.qr_kind.get()
-        data = self.qr_data.get().strip()
-        if not data:
-            self.log(self.t("qr_need"), "bad")
-            return
-        password = self.qr_pass.get()
-        title = self.qr_title.get().strip()
         try:
-            size = int(self.qr_size.get())
-        except ValueError:
-            size = 6
+            payload, lines = self._qr_content()
+        except ValueError as problem:
+            self.log(self.t(str(problem)), "bad")
+            return
+        title = self.qr_values["title"].get().strip()
+        size, under = QR_SIZES[self.qr_size_key], self.qr_under.get()
 
         def make():
-            payload = data
-            if kind == "wifi":                    # same join-code builder as tools/qrbon.py
-                payload = self._tool("qrbon").wifi_payload(
-                    data, password, "WPA" if password else "nopass")
             receipt = self._tool("escpos").Receipt().center()
             if title:
-                receipt.bold(True).line(title).bold(False).feed(1)
+                receipt.bold(True).size(2, 2).line(title).size(1, 1).bold(False).feed(1)
             receipt.qr(payload, module_size=size)
-            if kind == "wifi":
-                receipt.feed(1).line(data)         # show the network name under the code
+            if under:
+                receipt.feed(1)
+                for line in lines:
+                    receipt.line(line)
             receipt.cut()
             return receipt.bytes()
         self._send_job(self.t("qr_print"), make)

@@ -95,8 +95,9 @@ Example: `lp -d Thermagull -o CutMode=Job -o DitherMode=Threshold receipt.txt`
   underlined, inverted (white on black), big or huge; align lines left, center
   or right; long lines are word-wrapped to the paper width. Notes can be saved and
   opened again (`.tgnote` files in `~/.local/share/thermagull/notes/`), and the
-  text you were working on is restored the next time the app starts. **QR**: print a QR
-  receipt for a link, a text, or a Wi-Fi network. Both send ESC/POS directly to
+  text you were working on is restored the next time the app starts. **QR**: pick a kind
+  (link, text, Wi-Fi, e-mail, phone), fill in the fields that kind needs, and
+  print; the tab shows exactly what the code will contain. Both send ESC/POS directly to
   the printer IP, like the `tools/` scripts, so they use the printer's own text
   styles and built-in QR code.
 - **Images**: a kept library of pictures. Add images (they are copied into a data
