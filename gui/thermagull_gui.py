@@ -115,6 +115,15 @@ STRINGS = {
         "pick_image": "Choose a picture first", "added_image": "Added {name}",
         "rename": "Rename", "rename_prompt": "New name for this picture:",
         "renamed": "Renamed to {name}",
+        "tab_text": "Text", "tab_qr": "QR",
+        "w_center": "Center", "w_bold": "Bold", "w_big": "Big", "w_cut": "Cut",
+        "w_nothing": "Nothing to print", "w_sent": "Sent to the printer",
+        "w_no_tools": "The tools/ folder is missing, so this tab cannot print.",
+        "text_hint": "Type a note and print it straight to the printer.",
+        "qr_type": "Type:", "qr_size": "Size:", "qr_data": "Data / SSID:",
+        "qr_pass": "Wi-Fi password:", "qr_caption": "Caption (optional):",
+        "qr_print": "Print QR", "qr_need": "Type the data (or Wi-Fi SSID) first",
+        "qr_hint": "url and text: put it in Data. wifi: Data is the network name.",
         "tab_mtg": "MTG tokens", "mtg_preset": "Ready-made token:",
         "mtg_use_preset": "Use", "mtg_custom": "(custom)",
         "mtg_name": "Name", "mtg_type": "Type line", "mtg_pt": "Power/Tough.",
@@ -201,6 +210,15 @@ STRINGS = {
         "pick_image": "Vælg et billede først", "added_image": "Tilføjede {name}",
         "rename": "Omdøb", "rename_prompt": "Nyt navn til billedet:",
         "renamed": "Omdøbt til {name}",
+        "tab_text": "Tekst", "tab_qr": "QR",
+        "w_center": "Centrér", "w_bold": "Fed", "w_big": "Stor", "w_cut": "Klip",
+        "w_nothing": "Intet at printe", "w_sent": "Sendt til printeren",
+        "w_no_tools": "Mappen tools/ mangler, så denne fane kan ikke printe.",
+        "text_hint": "Skriv en note og print den direkte på printeren.",
+        "qr_type": "Type:", "qr_size": "Størrelse:", "qr_data": "Data / SSID:",
+        "qr_pass": "WiFi-adgangskode:", "qr_caption": "Overskrift (valgfri):",
+        "qr_print": "Print QR", "qr_need": "Skriv data (eller WiFi-navn) først",
+        "qr_hint": "url og text: skriv det i Data. wifi: Data er netværkets navn.",
         "tab_mtg": "MTG-tokens", "mtg_preset": "Færdig token:",
         "mtg_use_preset": "Brug", "mtg_custom": "(egen)",
         "mtg_name": "Navn", "mtg_type": "Typelinje", "mtg_pt": "Styrke/Udh.",
@@ -668,10 +686,13 @@ class ThermagullApp:
 
         self.control_tab = ttk.Frame(container, padding=10)
         self.preview_tab = ttk.Frame(container, padding=10)
+        self.text_tab = ttk.Frame(container, padding=10)
+        self.qr_tab = ttk.Frame(container, padding=10)
         self.printer_tab = ttk.Frame(container, padding=10)
         self.images_tab = ttk.Frame(container, padding=10)
         self.mtg_tab = ttk.Frame(container, padding=10)
         self._tabs = [("tab_control", self.control_tab), ("tab_preview", self.preview_tab),
+                      ("tab_text", self.text_tab), ("tab_qr", self.qr_tab),
                       ("tab_printer", self.printer_tab), ("tab_images", self.images_tab),
                       ("tab_mtg", self.mtg_tab)]
         # Stack every frame in the same cell; select_tab raises the chosen one
@@ -687,6 +708,8 @@ class ThermagullApp:
 
         self._build_control_tab(self.control_tab)
         self._build_preview_tab(self.preview_tab)
+        self._build_text_tab(self.text_tab)
+        self._build_qr_tab(self.qr_tab)
         self._build_printer_tab(self.printer_tab)
         self._build_images_tab(self.images_tab)
         self._build_mtg_tab(self.mtg_tab)
@@ -1945,6 +1968,126 @@ class ThermagullApp:
         """Pop up the list of mana symbols usable in the rules text."""
         from tkinter import messagebox
         messagebox.showinfo(self.t("mtg_symbols_title"), core.mtg_symbols())
+
+    # --------------------------------------------------- Text and QR tabs
+    # These two print straight to the printer over the network (ESC/POS on
+    # port 9100), the same way the tools/ scripts do. They do not go through
+    # the CUPS queue, so they use the printer's own commands: real bold and
+    # double-size text, and the printer's built-in QR code.
+    @staticmethod
+    def _tool(name):
+        """Import a module from tools/ (escpos, qrbon), or None if it is missing."""
+        if core.TOOLS_DIR.is_dir() and str(core.TOOLS_DIR) not in sys.path:
+            sys.path.insert(0, str(core.TOOLS_DIR))
+        try:
+            return __import__(name)
+        except ImportError:
+            return None
+
+    def _send_job(self, title, make_bytes):
+        """Build ESC/POS bytes in the background and send them to the printer IP."""
+        ip = self.get_ip()                       # logs a message if the IP is missing
+        escpos = self._tool("escpos")
+        if escpos is None:
+            self.log(self.t("w_no_tools"), "bad")
+        elif ip:
+            self.run_job(title, lambda: escpos.print_receipt(ip, make_bytes()),
+                         lambda _: self.log(f"{title}: {self.t('w_sent')}", "good"))
+
+    def _build_text_tab(self, tab):
+        self.text_center = tk.BooleanVar()
+        self.text_bold = tk.BooleanVar()
+        self.text_big = tk.BooleanVar()
+        self.text_cut = tk.BooleanVar(value=True)
+        self.tr(ttk.Label(tab, style="Dim.TLabel"), "text_hint").pack(anchor="w", pady=(0, 6))
+        self.text_box = tk.Text(tab, height=8, bg=PANEL, fg=FG, insertbackground=ACCENT,
+                                relief="flat", highlightthickness=1, highlightbackground=BORDER,
+                                highlightcolor=ACCENT, font=FONT, wrap="word", padx=8, pady=6)
+        self.text_box.pack(fill="both", expand=True)
+        opts = ttk.Frame(tab)
+        opts.pack(fill="x", pady=8)
+        for key, var in (("w_center", self.text_center), ("w_bold", self.text_bold),
+                         ("w_big", self.text_big), ("w_cut", self.text_cut)):
+            self.tr(self._check(opts, variable=var), key).pack(side="left", padx=(0, 12))
+        button = self.tr(RoundedButton(opts, style="Accent.TButton", command=self.print_text), "print")
+        button.pack(side="right")
+        self.action_buttons.append(button)
+
+    def print_text(self):
+        content = self.text_box.get("1.0", "end-1c")
+        if not content.strip():
+            self.log(self.t("w_nothing"), "bad")
+            return
+        center, bold, big, cut = (self.text_center.get(), self.text_bold.get(),
+                                  self.text_big.get(), self.text_cut.get())
+
+        def make():
+            receipt = self._tool("escpos").Receipt()
+            if center:
+                receipt.center()
+            if bold:
+                receipt.bold(True)
+            if big:
+                receipt.size(2, 2)
+            for row in content.split("\n"):
+                receipt.line(row)
+            receipt.bold(False).size(1, 1)
+            if cut:
+                receipt.cut()
+            return receipt.bytes()
+        self._send_job(self.t("print"), make)
+
+    def _build_qr_tab(self, tab):
+        self.qr_kind = tk.StringVar(value="url")
+        self.qr_data = tk.StringVar()
+        self.qr_title = tk.StringVar()
+        self.qr_pass = tk.StringVar()
+        self.qr_size = tk.StringVar(value="6")
+        self.tr(ttk.Label(tab, style="Dim.TLabel"), "qr_hint").pack(anchor="w", pady=(0, 6))
+        row = ttk.Frame(tab)
+        row.pack(fill="x", pady=(0, 6))
+        self.tr(ttk.Label(row), "qr_type").pack(side="left")
+        self._menu(row, self.qr_kind, ["url", "text", "wifi"], width=8).pack(side="left", padx=6)
+        self.tr(ttk.Label(row), "qr_size").pack(side="left", padx=(12, 4))
+        self._menu(row, self.qr_size, [str(n) for n in range(3, 11)], width=4).pack(side="left")
+        grid = ttk.Frame(tab)
+        grid.pack(fill="x", pady=4)
+        grid.columnconfigure(1, weight=1)
+        for line, (key, var) in enumerate((("qr_data", self.qr_data), ("qr_pass", self.qr_pass),
+                                           ("qr_caption", self.qr_title))):
+            self.tr(ttk.Label(grid), key).grid(row=line, column=0, sticky="w", pady=3)
+            self._entry(grid, textvariable=var).grid(row=line, column=1, sticky="we", padx=6, pady=3)
+        button = self.tr(RoundedButton(tab, style="Accent.TButton", command=self.print_qr), "qr_print")
+        button.pack(anchor="e", pady=8)
+        self.action_buttons.append(button)
+
+    def print_qr(self):
+        kind = self.qr_kind.get()
+        data = self.qr_data.get().strip()
+        if not data:
+            self.log(self.t("qr_need"), "bad")
+            return
+        password = self.qr_pass.get()
+        title = self.qr_title.get().strip()
+        try:
+            size = int(self.qr_size.get())
+        except ValueError:
+            size = 6
+
+        def make():
+            payload = data
+            if kind == "wifi":                    # same join-code builder as tools/qrbon.py
+                payload = self._tool("qrbon").wifi_payload(
+                    data, password, "WPA" if password else "nopass")
+            receipt = self._tool("escpos").Receipt().center()
+            if title:
+                receipt.bold(True).line(title).bold(False).feed(1)
+            receipt.qr(payload, module_size=size)
+            if kind == "wifi":
+                receipt.feed(1).line(data)         # show the network name under the code
+            receipt.cut()
+            return receipt.bytes()
+        self._send_job(self.t("qr_print"), make)
 
     # -------------------------------------------------------------- close
     def on_close(self):

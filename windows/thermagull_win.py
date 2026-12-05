@@ -69,26 +69,11 @@ RoundedButton = tg.RoundedButton
 PORT = 9100
 OLD_CONFIG = Path.home() / ".thermagull-win.json"     # settings file of the first version
 
-# Texts for the parts that only exist here (English + Danish), added to the
-# shared table so the language button translates them too.
-tg.STRINGS["en"].update({
-    "title": "Thermagull for Windows", "tab_text": "Text", "tab_qr": "QR",
-    "w_center": "Center", "w_bold": "Bold", "w_big": "Big", "w_cut": "Cut",
-    "w_nothing": "Nothing to print", "w_sent": "Sent to the printer",
-    "qr_type": "Type:", "qr_size": "Size:", "qr_data": "Data / SSID:",
-    "qr_pass": "Wi-Fi password:", "qr_caption": "Caption (optional):",
-    "qr_print": "Print QR", "qr_need": "Type the data (or Wi-Fi SSID) first",
-    "move_queue": "Also use the new IP in this app",
-})
-tg.STRINGS["da"].update({
-    "title": "Thermagull til Windows", "tab_text": "Tekst", "tab_qr": "QR",
-    "w_center": "Centrér", "w_bold": "Fed", "w_big": "Stor", "w_cut": "Klip",
-    "w_nothing": "Intet at printe", "w_sent": "Sendt til printeren",
-    "qr_type": "Type:", "qr_size": "Størrelse:", "qr_data": "Data / SSID:",
-    "qr_pass": "WiFi-adgangskode:", "qr_caption": "Overskrift (valgfri):",
-    "qr_print": "Print QR", "qr_need": "Skriv data (eller WiFi-navn) først",
-    "move_queue": "Brug også den nye IP i denne app",
-})
+# Two texts are different on Windows; the rest come from the shared table.
+tg.STRINGS["en"].update({"title": "Thermagull for Windows",
+                         "move_queue": "Also use the new IP in this app"})
+tg.STRINGS["da"].update({"title": "Thermagull til Windows",
+                         "move_queue": "Brug også den nye IP i denne app"})
 
 
 def send(ip, data):
@@ -153,8 +138,8 @@ class ThermagullWin(tg.ThermagullApp):
 
     Inherited unchanged: the MTG tokens tab, the Images library, the Printer tab
     (status, info, settings), the language button and the look. Replaced: the
-    header (printer IP instead of queue name), the tab list, and every action
-    that used the print queue - those send ESC/POS straight to the printer.
+    header (printer IP instead of queue name), the tab list (no Control panel or
+    Preview), and picture printing, which sends ESC/POS straight to the printer.
     """
     MAX_WIDTH = 1100                # content never gets wider than this (pixels)
 
@@ -224,8 +209,8 @@ class ThermagullWin(tg.ThermagullApp):
             button.pack(side="left", padx=(0, 4))
             self.tab_buttons.append(button)
 
-        self._build_text_tab(self.text_tab)
-        self._build_images_tab(self.images_tab)      # inherited: the kept picture library
+        self._build_text_tab(self.text_tab)          # inherited, like every tab here
+        self._build_images_tab(self.images_tab)
         self._build_qr_tab(self.qr_tab)
         self._build_mtg_tab(self.mtg_tab)            # inherited: the full token designer
         self._build_printer_tab(self.printer_tab)    # inherited: status, info, settings
@@ -249,13 +234,6 @@ class ThermagullWin(tg.ThermagullApp):
     def get_queue(self):
         return core.DEFAULT_QUEUE                # a name is expected; it is not used
 
-    def _send_job(self, title, make_bytes):
-        """Build the ESC/POS bytes in the background and send them to the printer."""
-        ip = self.get_ip()                       # logs a message if the IP is missing
-        if ip:
-            self.run_job(title, lambda: send(ip, make_bytes()),
-                         lambda _: self.log(f"{title}: {self.t('w_sent')}", "good"))
-
     def print_image(self):
         """Images tab: print the selected library picture straight to the printer."""
         if not self.selected_image:
@@ -267,108 +245,6 @@ class ThermagullWin(tg.ThermagullApp):
     def mtg_print(self):
         if self.get_ip():                        # same check as everywhere else
             super().mtg_print()
-
-    # -------------------------------------------------------------- Text tab
-    def _build_text_tab(self, tab):
-        self.text_center = tk.BooleanVar()
-        self.text_bold = tk.BooleanVar()
-        self.text_big = tk.BooleanVar()
-        self.text_cut = tk.BooleanVar(value=True)
-        self.text_box = tk.Text(tab, height=8, bg=PANEL, fg=FG, insertbackground=ACCENT,
-                                relief="flat", highlightthickness=1, highlightbackground=BORDER,
-                                font=tg.FONT, wrap="word", padx=8, pady=6)
-        self.text_box.pack(fill="both", expand=True)
-        opts = ttk.Frame(tab)
-        opts.pack(fill="x", pady=8)
-        for key, var in (("w_center", self.text_center), ("w_bold", self.text_bold),
-                         ("w_big", self.text_big), ("w_cut", self.text_cut)):
-            self.tr(self._check(opts, variable=var), key).pack(side="left", padx=(0, 12))
-        button = self.tr(RoundedButton(opts, style="Accent.TButton", command=self.print_text), "print")
-        button.pack(side="right")
-        self.action_buttons.append(button)
-
-    def print_text(self):
-        content = self.text_box.get("1.0", "end-1c")
-        if not content.strip():
-            self.log(self.t("w_nothing"), "bad")
-            return
-        center, bold, big, cut = (self.text_center.get(), self.text_bold.get(),
-                                  self.text_big.get(), self.text_cut.get())
-
-        def make():
-            receipt = escpos.Receipt()
-            if center:
-                receipt.center()
-            if bold:
-                receipt.bold(True)
-            if big:
-                receipt.size(2, 2)
-            for row in content.split("\n"):
-                receipt.line(row)
-            receipt.bold(False).size(1, 1)
-            if cut:
-                receipt.cut()
-            return receipt.bytes()
-        self._send_job(self.t("print"), make)
-
-    # ---------------------------------------------------------------- QR tab
-    def _build_qr_tab(self, tab):
-        self.qr_kind = tk.StringVar(value="url")
-        self.qr_data = tk.StringVar()
-        self.qr_title = tk.StringVar()
-        self.qr_pass = tk.StringVar()
-        self.qr_size = tk.StringVar(value="6")
-        row = ttk.Frame(tab)
-        row.pack(fill="x", pady=(0, 6))
-        self.tr(ttk.Label(row), "qr_type").pack(side="left")
-        self._menu(row, self.qr_kind, ["url", "text", "wifi"], width=8).pack(side="left", padx=6)
-        self.tr(ttk.Label(row), "qr_size").pack(side="left", padx=(12, 4))
-        self._menu(row, self.qr_size, [str(n) for n in range(3, 11)], width=4).pack(side="left")
-        grid = ttk.Frame(tab)
-        grid.pack(fill="x", pady=4)
-        grid.columnconfigure(1, weight=1)
-        for line, (key, var) in enumerate((("qr_data", self.qr_data), ("qr_pass", self.qr_pass),
-                                           ("qr_caption", self.qr_title))):
-            self.tr(ttk.Label(grid), key).grid(row=line, column=0, sticky="w", pady=3)
-            self._entry(grid, textvariable=var).grid(row=line, column=1, sticky="we", padx=6, pady=3)
-        button = self.tr(RoundedButton(tab, style="Accent.TButton", command=self.print_qr), "qr_print")
-        button.pack(anchor="e", pady=8)
-        self.action_buttons.append(button)
-
-    def print_qr(self):
-        kind = self.qr_kind.get()
-        data = self.qr_data.get().strip()
-        if not data:
-            self.log(self.t("qr_need"), "bad")
-            return
-        payload = _wifi_payload(data, self.qr_pass.get()) if kind == "wifi" else data
-        title = self.qr_title.get().strip()
-        try:
-            size = int(self.qr_size.get())
-        except ValueError:
-            size = 6
-
-        def make():
-            receipt = escpos.Receipt().center()
-            if title:
-                receipt.bold(True).line(title).bold(False).feed(1)
-            receipt.qr(payload, module_size=size)
-            if kind == "wifi":
-                receipt.feed(1).line(data)         # show the network name under it
-            receipt.cut()
-            return receipt.bytes()
-        self._send_job(self.t("qr_print"), make)
-
-
-def _wifi_payload(ssid, password, auth="WPA"):
-    """Build the Wi-Fi QR string, escaping the special characters."""
-    def esc(value):
-        for ch in (chr(92), ';', ',', ':', '"'):      # backslash first
-            value = value.replace(ch, chr(92) + ch)
-        return value
-    kind = "nopass" if not password else auth
-    pw = "" if not password else f"P:{esc(password)};"
-    return f"WIFI:T:{kind};S:{esc(ssid)};{pw};"
 
 
 def pick_font(root):
