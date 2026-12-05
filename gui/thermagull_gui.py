@@ -120,6 +120,10 @@ STRINGS = {
         "w_cut": "Cut", "ed_bold": "B", "ed_underline": "U", "ed_invert": "Inv",
         "ed_normal": "Normal", "ed_big": "Big", "ed_huge": "Huge",
         "ed_left": "Left", "ed_center": "Center", "ed_right": "Right", "ed_clear": "Clear style",
+        "ed_new": "New", "ed_open": "Open...", "ed_save": "Save", "ed_saveas": "Save as...",
+        "ed_untitled": "(not saved as a note)", "ed_saved": "Saved {name}",
+        "ed_opened": "Opened {name}", "ed_bad_file": "Could not read that note",
+        "ed_confirm_new": "Clear the text and start a new note?",
         "w_nothing": "Nothing to print", "w_sent": "Sent to the printer",
         "w_no_tools": "The tools/ folder is missing, so this tab cannot print.",
         "text_hint": "Select text and press a button to style it (Ctrl+B bold, Ctrl+U "
@@ -219,6 +223,10 @@ STRINGS = {
         "w_cut": "Klip", "ed_bold": "F", "ed_underline": "U", "ed_invert": "Inv",
         "ed_normal": "Normal", "ed_big": "Stor", "ed_huge": "Kæmpe",
         "ed_left": "Venstre", "ed_center": "Midt", "ed_right": "Højre", "ed_clear": "Ryd stil",
+        "ed_new": "Ny", "ed_open": "Åbn...", "ed_save": "Gem", "ed_saveas": "Gem som...",
+        "ed_untitled": "(ikke gemt som note)", "ed_saved": "Gemte {name}",
+        "ed_opened": "Åbnede {name}", "ed_bad_file": "Kunne ikke læse noten",
+        "ed_confirm_new": "Ryd teksten og start en ny note?",
         "w_nothing": "Intet at printe", "w_sent": "Sendt til printeren",
         "w_no_tools": "Mappen tools/ mangler, så denne fane kan ikke printe.",
         "text_hint": "Markér tekst og tryk på en knap for at style den (Ctrl+B fed, Ctrl+U "
@@ -445,6 +453,35 @@ def build_rich_receipt(receipt, lines, cut=True):
     if cut:
         receipt.cut()
     return receipt.bytes()
+
+
+NOTE_EXT = ".tgnote"                    # a saved note: JSON with the text and its styles
+
+
+def note_to_json(lines):
+    """Turn styled lines (see build_rich_receipt) into the text of a note file."""
+    return json.dumps({"version": 1, "lines": [
+        {"align": align, "runs": [{"text": text, "styles": sorted(styles)} for text, styles in runs]}
+        for align, runs in lines]}, ensure_ascii=False, indent=1)
+
+
+def note_from_json(content):
+    """Read a note file back into styled lines. Unknown styles are dropped.
+
+    Raises ValueError when the content is not a note.
+    """
+    try:
+        data = json.loads(content)
+        lines = []
+        for line in data["lines"]:
+            align = line.get("align", "left")
+            runs = [(str(run["text"]).replace("\n", " "),
+                     frozenset(name for name in run.get("styles", []) if name in CHAR_STYLES))
+                    for run in line.get("runs", [])]
+            lines.append((align if align in ALIGN_STYLES else "left", runs))
+        return lines
+    except (KeyError, TypeError, AttributeError) as err:
+        raise ValueError(f"not a note file: {err}") from err
 
 
 CONFIG_FILE = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "thermagull" / "gui.json"
@@ -1282,6 +1319,8 @@ class ThermagullApp:
         else:
             self.login_var.set(self.t("logged_in").format(user=self.webconfig.user))
         self.lang_button.configure(text=self.t("lang"))
+        if self.text_file is None:
+            self.text_file_var.set(self.t("ed_untitled"))
         if not self.file_path:
             self.file_var.set(self.t("no_file"))
 
@@ -2066,6 +2105,17 @@ class ThermagullApp:
     def _build_text_tab(self, tab):
         """A small word processor: style parts of the text, then print it."""
         self.text_cut = tk.BooleanVar(value=True)
+        self.text_file = None                    # Path of the open note, None = not saved yet
+        self.text_file_var = tk.StringVar()
+
+        # --- note row: new / open / save, and the name of the open note
+        files = ttk.Frame(tab)
+        files.pack(fill="x", pady=(0, 6))
+        for key, command in (("ed_new", self.text_new), ("ed_open", self.text_open),
+                             ("ed_save", self.text_save), ("ed_saveas", self.text_save_as)):
+            self.tr(RoundedButton(files, style="Token.TButton", command=command),
+                    key).pack(side="left", padx=(0, 4))
+        ttk.Label(files, textvariable=self.text_file_var, style="Dim.TLabel").pack(side="left", padx=10)
         self.tr(ttk.Label(tab, style="Dim.TLabel", wraplength=900, justify="left"),
                 "text_hint").pack(anchor="w", pady=(0, 6))
 
@@ -2112,6 +2162,90 @@ class ThermagullApp:
         button = self.tr(RoundedButton(opts, style="Accent.TButton", command=self.print_text), "print")
         button.pack(side="right")
         self.action_buttons.append(button)
+        self.text_box.bind("<Control-s>", lambda e: self.text_save() or "break")
+        self._text_restore_draft()               # bring back what was there last time
+
+    # --- notes: save the text with its styles, and open it again
+    def _text_set_file(self, path):
+        self.text_file = path
+        self.text_file_var.set(path.name if path else self.t("ed_untitled"))
+
+    def _text_load(self, lines):
+        """Replace the editor's content with styled lines."""
+        box = self.text_box
+        box.delete("1.0", "end")
+        for number, (align, runs) in enumerate(lines):
+            if number:
+                box.insert("end", "\n")
+            for text, styles in runs:
+                box.insert("end", text, tuple(styles))
+        for number, (align, runs) in enumerate(lines, start=1):
+            if align in ALIGN_STYLES:
+                box.tag_add(align, f"{number}.0", f"{number}.0 lineend +1c")
+        self._text_restyle()
+
+    def _draft_file(self):
+        return core.notes_dir().parent / ("draft" + NOTE_EXT)
+
+    def _text_restore_draft(self):
+        """Load the text that was in the editor when the app was last closed."""
+        self._text_set_file(None)
+        try:
+            draft = json.loads(self._draft_file().read_text(encoding="utf-8"))
+            self._text_load(note_from_json(json.dumps(draft)))
+            if draft.get("file") and Path(draft["file"]).exists():
+                self._text_set_file(Path(draft["file"]))
+        except (OSError, ValueError):
+            pass                                 # no draft yet, or an unreadable one
+
+    def _text_save_draft(self):
+        """Remember the editor's content for next time (called when the app closes)."""
+        try:
+            draft = json.loads(note_to_json(self._text_lines()))
+            draft["file"] = str(self.text_file) if self.text_file else ""
+            self._draft_file().write_text(json.dumps(draft, ensure_ascii=False), encoding="utf-8")
+        except (OSError, tk.TclError):
+            pass
+
+    def text_new(self):
+        from tkinter import messagebox
+        if self.text_box.get("1.0", "end-1c").strip() and not messagebox.askyesno(
+                "Thermagull", self.t("ed_confirm_new")):
+            return
+        self._text_load([("left", [])])
+        self._text_set_file(None)
+
+    def text_open(self):
+        path = filedialog.askopenfilename(
+            initialdir=str(core.notes_dir()),
+            filetypes=[("Thermagull note", "*" + NOTE_EXT), ("All files", "*")])
+        if not path:
+            return
+        try:
+            self._text_load(note_from_json(Path(path).read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            self.log(self.t("ed_bad_file"), "bad")
+            return
+        self._text_set_file(Path(path))
+        self.log(self.t("ed_opened").format(name=Path(path).name), "good")
+
+    def text_save(self):
+        if self.text_file is None:
+            return self.text_save_as()
+        try:
+            self.text_file.write_text(note_to_json(self._text_lines()), encoding="utf-8")
+        except OSError as err:
+            self.log(str(err), "bad")
+            return
+        self.log(self.t("ed_saved").format(name=self.text_file.name), "good")
+
+    def text_save_as(self):
+        path = filedialog.asksaveasfilename(
+            initialdir=str(core.notes_dir()), defaultextension=NOTE_EXT,
+            filetypes=[("Thermagull note", "*" + NOTE_EXT)])
+        if path:
+            self._text_set_file(Path(path))
+            self.text_save()
 
     def _text_range(self, whole_lines=False):
         """The selected text, or the cursor's line when nothing is selected."""
@@ -2276,6 +2410,7 @@ class ThermagullApp:
                      "device_id": self.devid_var.get().strip(),
                      # Remember the window size so it opens the same next time
                      "geometry": f"{self.root.winfo_width()}x{self.root.winfo_height()}"})
+        self._text_save_draft()                  # keep the Text tab's content for next time
         self.root.destroy()
 
 

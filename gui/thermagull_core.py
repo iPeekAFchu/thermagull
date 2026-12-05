@@ -774,6 +774,13 @@ def images_dir():
     return folder
 
 
+def notes_dir():
+    """The folder where saved Text-tab notes live (created on first use)."""
+    folder = _xdg_dir("XDG_DATA_HOME", ".local/share") / "thermagull" / "notes"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
 def thumbs_dir():
     folder = _xdg_dir("XDG_CACHE_HOME", ".cache") / "thermagull" / "thumbs"
     folder.mkdir(parents=True, exist_ok=True)

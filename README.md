@@ -93,7 +93,9 @@ Example: `lp -d Thermagull -o CutMode=Job -o DitherMode=Threshold receipt.txt`
   The API has no restart command, so restart the printer with its power switch.
 - **Text**: a small word processor for notes. Select text and make it bold,
   underlined, inverted (white on black), big or huge; align lines left, center
-  or right; long lines are word-wrapped to the paper width. **QR**: print a QR
+  or right; long lines are word-wrapped to the paper width. Notes can be saved and
+  opened again (`.tgnote` files in `~/.local/share/thermagull/notes/`), and the
+  text you were working on is restored the next time the app starts. **QR**: print a QR
   receipt for a link, a text, or a Wi-Fi network. Both send ESC/POS directly to
   the printer IP, like the `tools/` scripts, so they use the printer's own text
   styles and built-in QR code.
